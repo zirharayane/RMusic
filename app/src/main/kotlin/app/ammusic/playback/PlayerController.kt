@@ -300,6 +300,7 @@ class PlayerController @Inject constructor(
             val known = (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
             val more = repository.radio(seed).getOrNull().orEmpty().filter { known.add(it.id) }
             if (more.isNotEmpty() && player.repeatMode != Player.REPEAT_MODE_ALL) {
+                if (suggested.size > 500) suggested.clear()
                 suggested += more.map { it.id }
                 player.addMediaItems(more.map { it.toMediaItem() })
             }

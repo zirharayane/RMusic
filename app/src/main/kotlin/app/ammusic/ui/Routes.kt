@@ -24,8 +24,6 @@ data class ArtistRoute(val id: String, val name: String, val thumbnail: String?,
 @Serializable
 data class BrowseRoute(val browseId: String, val params: String?, val title: String, val artist: Boolean)
 
-@Serializable data object LoginRoute
-
 @Serializable data class LibraryListRoute(val kind: String)
 @Serializable data object RecapRoute
 @Serializable data object EqualizerRoute

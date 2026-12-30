@@ -23,7 +23,6 @@ class AppActions(
     val prompt: (title: String, initial: String, thumbnail: String?, onConfirm: (String) -> Unit) -> Unit,
     val promptCustom: (title: String, initial: String, thumbnail: String?, placeholder: String?, actionLabel: String?, onConfirm: (String) -> Unit) -> Unit = { title, initial, thumbnail, _, _, onConfirm -> prompt(title, initial, thumbnail, onConfirm) },
     val openLibrary: (kind: String) -> Unit,
-    val openLogin: () -> Unit,
     val openMood: (YtMood) -> Unit,
     val openMore: (title: String, browseId: String, params: String?) -> Unit,
     val openArtist: (id: String, name: String) -> Unit,

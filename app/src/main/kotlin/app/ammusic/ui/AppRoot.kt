@@ -76,7 +76,6 @@ import app.ammusic.ui.components.ContextMenu
 import app.ammusic.ui.components.PreviewRequest
 import app.ammusic.ui.components.PromptRequest
 import app.ammusic.ui.components.TextPrompt
-import app.ammusic.ui.account.LoginScreen
 import app.ammusic.ui.library.LibraryListScreen
 import androidx.navigation.toRoute
 import androidx.compose.animation.slideInVertically
@@ -253,7 +252,6 @@ fun AppRoot(
                 promptRequest = PromptRequest(title, initial, thumbnail, placeholder, actionLabel, onConfirm)
             },
             openLibrary = { kind -> if (kind == LibraryKind.Recap) nav.navigate(RecapRoute) else nav.navigate(LibraryListRoute(kind)) },
-            openLogin = { nav.navigate(LoginRoute) { launchSingleTop = true } },
             openMood = { nav.navigate(BrowseRoute(it.browseId, it.params, it.title, artist = false)) },
             openMore = { title, browseId, params -> nav.navigate(BrowseRoute(browseId, params, title, artist = true)) },
             openArtist = openArtist,
@@ -295,12 +293,6 @@ fun AppRoot(
                         popExitTransition = { slideOutVertically(SlideSpec) { it } },
                     ) {
                         AddSongsScreen()
-                    }
-                    composable<LoginRoute>(
-                        enterTransition = { slideInVertically(SlideSpec) { it } },
-                        popExitTransition = { slideOutVertically(SlideSpec) { it } },
-                    ) {
-                        LoginScreen()
                     }
                     composable<SettingsRoute>(
                         enterTransition = { slideInHorizontally(SlideSpec) { it } },

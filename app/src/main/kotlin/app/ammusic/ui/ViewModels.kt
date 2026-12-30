@@ -171,7 +171,9 @@ class HomeViewModel @Inject constructor(
                             ?.take(6)
                             .orEmpty()
                         candidateTracks.addAll(similar)
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        android.util.Log.w("HomeViewModel", "Radio seed fetch failed: ${e.message}")
+                    }
                 }
 
                 val quickPicks = candidateTracks.distinctBy { it.id }.take(12)
@@ -201,7 +203,9 @@ class HomeViewModel @Inject constructor(
                         if (mixPlaylist != null) {
                             artistMixes.add(mixPlaylist)
                         }
-                    } catch (_: Exception) {}
+                    } catch (e: Exception) {
+                        android.util.Log.w("HomeViewModel", "Artist mix lookup failed for ${artist.title}: ${e.message}")
+                    }
                 }
                 if (artistMixes.isNotEmpty()) {
                     finalSections.add(

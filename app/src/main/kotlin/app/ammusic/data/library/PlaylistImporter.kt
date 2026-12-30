@@ -230,7 +230,9 @@ class PlaylistImporter @Inject constructor(
                         if (!oembedTitle.isNullOrBlank()) playlistName = oembedTitle
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w("PlaylistImporter", "Spotify oEmbed lookup failed: ${e.message}")
+            }
         }
 
         if (rawTracks.isEmpty()) {
