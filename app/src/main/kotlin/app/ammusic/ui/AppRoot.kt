@@ -318,6 +318,7 @@ fun AppRoot(
                 sheet = sheet,
                 onTogglePlay = playerViewModel::toggle,
                 onNext = playerViewModel::next,
+                onPrevious = playerViewModel::previous,
                 modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer {
                     translationY = barsAway * 240.dp.toPx()
                     alpha = 1f - barsAway

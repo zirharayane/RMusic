@@ -40,6 +40,8 @@ data class AmColors(
     val hairline: Color,
     val accent: Color,
     val glass: Color,
+    val glassRim: Color,
+    val glassTint: Color,
     val isDark: Boolean,
 )
 
@@ -53,6 +55,8 @@ private fun darkColors(accent: Color) = AmColors(
     hairline = Color(0x1FFFFFFF),
     accent = accent,
     glass = Color(0xFF141414),
+    glassRim = Color(0x47FFFFFF),
+    glassTint = Color(0xFF18181B),
     isDark = true,
 )
 
@@ -66,6 +70,8 @@ private fun lightColors(accent: Color) = AmColors(
     hairline = Color(0x14000000),
     accent = accent,
     glass = Color(0xFFF7F5F6),
+    glassRim = Color(0xB8FFFFFF),
+    glassTint = Color(0xFFFFFFFF),
     isDark = false,
 )
 
@@ -135,6 +141,8 @@ fun AmTheme(dark: Boolean, accent: Color, content: @Composable () -> Unit) {
         hairline = animated(target.hairline),
         accent = animated(target.accent),
         glass = animated(target.glass),
+        glassRim = animated(target.glassRim),
+        glassTint = animated(target.glassTint),
         isDark = dark,
     )
     CompositionLocalProvider(LocalColors provides colors, content = content)

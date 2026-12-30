@@ -12,6 +12,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,7 +40,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -120,6 +125,27 @@ fun SettingsScreen(
         item(key = "look") {
             Group(header = tr("Apparence", "Appearance")) {
                 Choice(tr("Thème", "Theme"), ThemeLabels, themeMode.ordinal) { onThemeMode(ThemeMode.entries[it]) }
+                Divider()
+                AccentPicker(accentIndex, onAccent)
+            }
+        }
+
+        item(key = "liquid_glass") {
+            Group(
+                header = tr("Liquid Glass", "Liquid Glass"),
+                footer = tr(
+                    "Ajustez la transparence du verre. Le mode fluide désactive le flou lourd pour les téléphones modestes.",
+                    "Tune glass translucency. Smooth mode disables heavy blur for older or budget phones.",
+                ),
+            ) {
+                GlassClaritySlider(
+                    value = settings.glassClarity,
+                    onChange = { next -> viewModel.update { copy(glassClarity = next) } },
+                )
+                Divider()
+                Toggle(tr("Mode fluide basse consommation", "Smooth Low-Spec Mode"), settings.lowPerfMode) {
+                    viewModel.update { copy(lowPerfMode = it) }
+                }
             }
         }
 
@@ -405,6 +431,75 @@ private fun Action(label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.CenterStart,
     ) {
         AmText(label, color = AmTheme.colors.accent, maxLines = 1)
+    }
+}
+
+@Composable
+private fun GlassClaritySlider(value: Float, onChange: (Float) -> Unit) {
+    val colors = AmTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val clamped = value.coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AmText(tr("Clarté du verre", "Glass Clarity"), maxLines = 1, modifier = Modifier.weight(1f))
+            AmText(
+                text = "${(clamped * 100).toInt()}%",
+                style = AmTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.accent,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AmText(tr("Givré", "Frosted"), style = AmTheme.type.caption, color = colors.textSecondary, maxLines = 1)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(28.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            val next = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onChange(next)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            val next = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            onChange(next)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+                    val trackH = 6.dp.toPx()
+                    val y = size.height / 2f
+                    val thumbR = 10.dp.toPx()
+                    val usableW = (size.width - 2 * thumbR).coerceAtLeast(1f)
+                    val thumbX = thumbR + usableW * clamped
+                    drawRoundRect(
+                        color = colors.text.copy(alpha = 0.14f),
+                        topLeft = Offset(0f, y - trackH / 2f),
+                        size = androidx.compose.ui.geometry.Size(size.width, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f),
+                    )
+                    drawRoundRect(
+                        color = colors.accent,
+                        topLeft = Offset(0f, y - trackH / 2f),
+                        size = androidx.compose.ui.geometry.Size(thumbX, trackH),
+                        cornerRadius = CornerRadius(trackH / 2f),
+                    )
+                    drawCircle(Color(0x33000000), thumbR, Offset(thumbX, y + 1.dp.toPx()))
+                    drawCircle(Color.White, thumbR, Offset(thumbX, y))
+                }
+            }
+            AmText(tr("Clair", "Clear"), style = AmTheme.type.caption, color = colors.textSecondary, maxLines = 1)
+        }
     }
 }
 

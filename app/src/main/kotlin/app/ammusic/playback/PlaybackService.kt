@@ -39,6 +39,7 @@ import app.ammusic.data.equalizerGains
 import app.ammusic.data.gainAt
 import app.ammusic.data.library.LibraryRepository
 import app.ammusic.data.library.toTrack
+import app.ammusic.data.local.LocalAudioScanner
 import app.ammusic.youtube.YouTubeMusic
 import app.ammusic.youtube.stream.StreamInfo
 import com.google.common.collect.ImmutableList
@@ -67,7 +68,10 @@ import java.io.IOException
 import javax.inject.Inject
 
 private const val TAG = "AmPlayback"
+private const val DJ_TAG = "SmartDJ"
 private const val MAX_RETRIES = 6
+private const val MIN_MIX_TRACK_MS = 8_000L
+private const val SEEK_GUARD_MS = 1_500L
 
 fun trackUri(videoId: String) = "ammusic://track/$videoId".toUri()
 
@@ -90,6 +94,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var sources: DefaultMediaSourceFactory
     private var fading: ExoPlayer? = null
     private var fadeJob: Job? = null
+    private var fadeOutgoingId: String? = null
+    @Volatile private var lastUserSeekMs: Long = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val musicAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
 
@@ -163,19 +169,34 @@ class PlaybackService : MediaLibraryService() {
     private fun maybeCrossfade() {
         val seconds = UserSettings.current.crossfadeSeconds
         if (seconds <= 0 || fadeJob?.isActive == true || PlaybackFlags.stopAtEnd) return
+        if (System.currentTimeMillis() - lastUserSeekMs < SEEK_GUARD_MS) return
         val current = player
         if (!current.isPlaying || current.repeatMode == Player.REPEAT_MODE_ONE || !current.hasNextMediaItem()) return
+        val outgoingId = current.currentMediaItem?.mediaId ?: return
+        if (outgoingId == fadeOutgoingId) return
         val duration = current.duration
-        if (duration == C.TIME_UNSET || duration < seconds * 3_000L) return
+        if (duration == C.TIME_UNSET || duration < MIN_MIX_TRACK_MS) return
+        // Gracefully adapt crossfade length for shorter tracks / short intros & outros
+        val requestedMs = seconds * 1_000L
+        val targetMixMs = if (duration >= requestedMs * 3L) {
+            requestedMs
+        } else {
+            minOf(requestedMs, (duration * 0.22f).toLong()).coerceAtLeast(1_500L)
+        }
         val remaining = duration - current.currentPosition
-        if (remaining > seconds * 1_000L || remaining < 1_000L) return
-        fadeJob = scope.launch { crossfade(current, (remaining - 250L).coerceIn(1_000L, seconds * 1_000L)) }
+        if (remaining > targetMixMs || remaining < 1_000L) return
+        val fadeMs = (remaining - 250L).coerceIn(1_000L, targetMixMs)
+        fadeJob = scope.launch { crossfade(current, fadeMs, outgoingId) }
     }
 
-    private suspend fun crossfade(outgoing: ExoPlayer, lengthMs: Long) {
+    private suspend fun crossfade(outgoing: ExoPlayer, lengthMs: Long, outgoingId: String) {
         val nextIndex = outgoing.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET) return
+        fadeOutgoingId = outgoingId
         val items = List(outgoing.mediaItemCount) { outgoing.getMediaItemAt(it) }
+        val nextItem = items.getOrNull(nextIndex)
+        val outgoingTitle = outgoing.currentMediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        val incomingTitle = nextItem?.mediaMetadata?.title?.toString().orEmpty()
         val incoming = newPlayer(focus = false)
         incoming.setMediaItems(items, nextIndex, 0L)
         incoming.shuffleModeEnabled = outgoing.shuffleModeEnabled
@@ -184,12 +205,21 @@ class PlaybackService : MediaLibraryService() {
         incoming.prepare()
         incoming.play()
         val ready = withTimeoutOrNull(6_000) {
-            while (incoming.playbackState != Player.STATE_READY) delay(50)
+            while (incoming.playbackState != Player.STATE_READY) {
+                if (player !== outgoing || !outgoing.isPlaying || System.currentTimeMillis() - lastUserSeekMs < 500L) {
+                    return@withTimeoutOrNull null
+                }
+                delay(50)
+            }
             true
         }
-        if (ready == null || player !== outgoing || !outgoing.isPlaying) {
-            Log.w(TAG, "fondu annulé")
+        if (ready == null || player !== outgoing || !outgoing.isPlaying ||
+            outgoing.currentMediaItem?.mediaId != outgoingId ||
+            System.currentTimeMillis() - lastUserSeekMs < 500L
+        ) {
+            Log.d(DJ_TAG, "transition cancelled: '$outgoingTitle' ($outgoingId) -> '$incomingTitle'")
             incoming.release()
+            if (fadeOutgoingId == outgoingId) fadeOutgoingId = null
             return
         }
         outgoing.removeListener(recovery)
@@ -204,14 +234,14 @@ class PlaybackService : MediaLibraryService() {
         equalizer?.release()
         equalizer = null
         applyEqualizer(UserSettings.current.equalizerGains())
-        Log.i(TAG, "fondu de ${lengthMs / 1000} s vers ${incoming.currentMediaItem?.mediaId}")
+        Log.i(DJ_TAG, "Smart DJ auto-mix ${lengthMs}ms: '$outgoingTitle' ($outgoingId) -> '$incomingTitle' (${incoming.currentMediaItem?.mediaId})")
         val from = gainFor(outgoing.currentMediaItem)
         val to = gainFor(incoming.currentMediaItem)
         val start = System.currentTimeMillis()
         try {
             while (true) {
                 val t = ((System.currentTimeMillis() - start).toFloat() / lengthMs).coerceIn(0f, 1f)
-                if (!incoming.playWhenReady) break
+                if (!incoming.playWhenReady || System.currentTimeMillis() - lastUserSeekMs < 200L) break
                 outgoing.volume = from * cos(t * PI.toFloat() / 2f)
                 incoming.volume = to * sin(t * PI.toFloat() / 2f)
                 if (t >= 1f || outgoing.playbackState == Player.STATE_ENDED) break
@@ -221,11 +251,17 @@ class PlaybackService : MediaLibraryService() {
             incoming.volume = to
             outgoing.release()
             if (fading === outgoing) fading = null
+            if (fadeOutgoingId == outgoingId) fadeOutgoingId = null
         }
     }
 
     private fun resolve(spec: DataSpec): DataSpec {
         val videoId = spec.key ?: throw IOException("Titre sans identifiant")
+        if (LocalAudioScanner.isLocalId(videoId)) {
+            val localUri = LocalAudioScanner.contentUri(videoId) ?: throw IOException("Fichier local introuvable : $videoId")
+            if (spec.position == 0L) Log.i(TAG, "Lecture locale $videoId")
+            return spec.buildUpon().setUri(localUri).setKey(null).build()
+        }
         val offline = downloads.fileFor(videoId)
         if (offline != null) {
             if (spec.position == 0L) Log.i(TAG, "Lecture de $videoId depuis le téléphone")
@@ -338,6 +374,20 @@ class PlaybackService : MediaLibraryService() {
                 )
             ) {
                 updateWidget()
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SKIP) {
+                lastUserSeekMs = System.currentTimeMillis()
+                if (fadeJob?.isActive == true && reason == Player.DISCONTINUITY_REASON_SKIP) {
+                    Log.d(DJ_TAG, "user skip during fade — aborting active Smart DJ transition")
+                    fadeJob?.cancel()
+                }
             }
         }
 

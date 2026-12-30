@@ -424,6 +424,7 @@ internal fun ProgressSection(trackId: String, playing: Boolean, durationMs: Long
                 player.seekTo(position)
                 seeking = null
             },
+            isProgress = true,
         )
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             AmText(formatTime(shown), style = times, color = Soft)
@@ -511,6 +512,7 @@ private fun SharedArtwork(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val (deckStyle, setDeckStyle) = rememberDeckStyle()
     val breathe by animateFloatAsState(if (playing) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 240f), label = "breathe")
     val currentX = remember { Animatable(0f) }
     val outgoingX = remember { Animatable(0f) }
@@ -553,32 +555,50 @@ private fun SharedArtwork(
         outgoing = null
     }
 
+    val isFullPlayer = p > 0.90f && q < 0.04f
+
     @Composable
-    fun Frame(item: YtTrack, offset: () -> Float, modifier: Modifier = Modifier) {
+    fun Frame(item: YtTrack, offset: () -> Float, isCurrent: Boolean, modifier: Modifier = Modifier) {
+        val useDeck = isCurrent && isFullPlayer && deckStyle != DeckStyleCover
+        val showPill = isCurrent && isFullPlayer
         Box(
             modifier
                 .offset { IntOffset((rect.left + offset()).roundToInt(), rect.top.roundToInt()) }
                 .requiredSize(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
                 .graphicsLayer {
                     val away = (abs(offset()) / travel).coerceIn(0f, 1f)
-                    shadowElevation = 28.dp.toPx() * p * (1f - q) * (1f - away)
+                    shadowElevation = if (useDeck) 0f else 28.dp.toPx() * p * (1f - q) * (1f - away)
                     shape = RoundedCornerShape(corner)
-                    clip = true
+                    clip = !useDeck
                     alpha = if (ShareOverlay.visible) 0f else 1f - away * 0.55f
                     val shrink = 1f - 0.08f * away
                     scaleX = shrink
                     scaleY = shrink
                 },
         ) {
-            Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 160)
-            Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 1080, placeholder = false)
+            if (isCurrent && isFullPlayer) {
+                DeckArtwork(
+                    thumbnailUrl = item.thumbnail,
+                    title = item.title,
+                    artists = item.artists,
+                    playing = playing,
+                    modifier = Modifier.fillMaxSize(),
+                    style = deckStyle,
+                    showTogglePill = showPill,
+                    onStyleChange = setDeckStyle,
+                )
+            } else {
+                Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 160)
+                Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 1080, placeholder = false)
+            }
         }
     }
 
-    outgoing?.let { Frame(it, { outgoingX.value }) }
+    outgoing?.let { Frame(it, { outgoingX.value }, isCurrent = false) }
     Frame(
         item = shown,
         offset = { currentX.value },
+        isCurrent = true,
         modifier = Modifier.draggable(
             state = rememberDraggableState { delta ->
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {

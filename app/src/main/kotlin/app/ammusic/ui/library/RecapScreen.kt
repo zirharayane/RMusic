@@ -1,9 +1,13 @@
 package app.ammusic.ui.library
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,6 +45,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.ammusic.data.library.LibraryRepository
+import app.ammusic.data.library.PlayRow
+import app.ammusic.ui.components.AmIcon
 import app.ammusic.ui.components.AmIcons
 import app.ammusic.ui.components.AmText
 import app.ammusic.ui.components.Cover
@@ -79,6 +88,11 @@ class Recap(val minutes: Int, val tracks: List<RankedTrack>, val artists: List<R
 @HiltViewModel
 class RecapViewModel @Inject constructor(private val library: LibraryRepository) : ViewModel() {
     val period = MutableStateFlow(RecapPeriod.Month)
+    val allPlays = MutableStateFlow<List<PlayRow>>(emptyList())
+
+    suspend fun loadPlays() {
+        allPlays.value = library.dao.allPlays()
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val recap: StateFlow<Recap?> = period.flatMapLatest { chosen ->
@@ -118,37 +132,94 @@ fun RecapScreen(viewModel: RecapViewModel = hiltViewModel()) {
     val actions = LocalActions.current
     val period by viewModel.period.collectAsStateWithLifecycle()
     val recap by viewModel.recap.collectAsStateWithLifecycle()
+    val plays by viewModel.allPlays.collectAsStateWithLifecycle()
+    var showStory by remember { mutableStateOf(false) }
     val labels = listOf(tr("Ce mois-ci", "This month"), tr("Cette année", "This year"), tr("Depuis toujours", "All time"))
 
-    LargeTitleScreen(
-        title = tr("Récap", "Recap"),
-        leading = { IconButton(AmIcons.ChevronLeft, label = tr("Retour", "Back"), onClick = actions.back) },
+    LaunchedEffect(recap) {
+        viewModel.loadPlays()
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LargeTitleScreen(
+            title = tr("Récap", "Recap"),
+            leading = { IconButton(AmIcons.ChevronLeft, label = tr("Retour", "Back"), onClick = actions.back) },
+        ) {
+            item(key = "period", contentType = "period") {
+                SegmentedControl(labels, period.ordinal, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)) {
+                    viewModel.period.value = RecapPeriod.entries[it]
+                }
+            }
+            val current = recap ?: return@LargeTitleScreen
+            if (current.tracks.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(AmIcons.Chart, tr("Pas encore de récap", "No recap yet"), text = tr("Il se remplit au fil de tes écoutes.", "It fills up as you listen."))
+                }
+                return@LargeTitleScreen
+            }
+            item(key = "storyButton", contentType = "storyButton") {
+                WrappedStoryHeroButton(onClick = { showStory = true })
+            }
+            item(key = "hero", contentType = "hero") { Hero(current, period) }
+            current.artists.firstOrNull()?.let { top ->
+                item(key = "topArtist", contentType = "topArtist") { TopArtist(top) }
+            }
+            item(key = "tracksHeader", contentType = "header") { SectionHeader(tr("Titres les plus écoutés", "Top songs"), top = 28.dp) }
+            val top = current.tracks.take(10)
+            itemsIndexed(top, key = { _, ranked -> "t:" + ranked.track.id }, contentType = { _, _ -> "rankedTrack" }) { index, ranked ->
+                RankedTrackRow(index, ranked, Modifier.cascade(index, enabled = true)) { actions.playAll(top.map { it.track }, index, null) }
+            }
+            if (current.artists.size > 1) {
+                item(key = "artistsHeader", contentType = "header") { SectionHeader(tr("Artistes les plus écoutés", "Top artists"), top = 28.dp) }
+                item(key = "artists", contentType = "artists") { ArtistStrip(current.artists.take(10)) }
+            }
+        }
+
+        val current = recap
+        AnimatedVisibility(
+            visible = showStory && current != null && current.tracks.isNotEmpty(),
+            enter = fadeIn(tween(240)),
+            exit = fadeOut(tween(200)),
+        ) {
+            if (current != null) {
+                WrappedStories(
+                    recap = current,
+                    plays = plays,
+                    period = period,
+                    onPlayTrack = { track -> actions.playAll(listOf(track), 0, null) },
+                    onClose = { showStory = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WrappedStoryHeroButton(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+            .fillMaxWidth()
+            .shadow(16.dp, RoundedCornerShape(100.dp), ambientColor = Color(0x66FF6B00), spotColor = Color(0x88FF6B00))
+            .clip(RoundedCornerShape(100.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Color(0xFFFF6B00), Color(0xFFFF8F3D), Color(0xFFFF5500)),
+                ),
+            )
+            .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(100.dp))
+            .pressable(scale = 0.96f, haptic = true, label = tr("Lancer ton Wrapped", "Play Your Wrapped Story"), onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
-        item(key = "period", contentType = "period") {
-            SegmentedControl(labels, period.ordinal, Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp)) {
-                viewModel.period.value = RecapPeriod.entries[it]
-            }
-        }
-        val current = recap ?: return@LargeTitleScreen
-        if (current.tracks.isEmpty()) {
-            item(key = "empty") {
-                EmptyState(AmIcons.Chart, tr("Pas encore de récap", "No recap yet"), text = tr("Il se remplit au fil de tes écoutes.", "It fills up as you listen."))
-            }
-            return@LargeTitleScreen
-        }
-        item(key = "hero", contentType = "hero") { Hero(current, period) }
-        current.artists.firstOrNull()?.let { top ->
-            item(key = "topArtist", contentType = "topArtist") { TopArtist(top) }
-        }
-        item(key = "tracksHeader", contentType = "header") { SectionHeader(tr("Titres les plus écoutés", "Top songs"), top = 28.dp) }
-        val top = current.tracks.take(10)
-        itemsIndexed(top, key = { _, ranked -> "t:" + ranked.track.id }, contentType = { _, _ -> "rankedTrack" }) { index, ranked ->
-            RankedTrackRow(index, ranked, Modifier.cascade(index, enabled = true)) { actions.playAll(top.map { it.track }, index, null) }
-        }
-        if (current.artists.size > 1) {
-            item(key = "artistsHeader", contentType = "header") { SectionHeader(tr("Artistes les plus écoutés", "Top artists"), top = 28.dp) }
-            item(key = "artists", contentType = "artists") { ArtistStrip(current.artists.take(10)) }
-        }
+        AmIcon(AmIcons.Play, tint = Color.White, size = 18.dp)
+        AmText(
+            text = tr("Lancer ton Wrapped Story", "Play Your Wrapped Story"),
+            style = AmTheme.type.headline.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
+            modifier = Modifier.padding(start = 10.dp),
+        )
     }
 }
 

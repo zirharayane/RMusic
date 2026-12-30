@@ -198,4 +198,55 @@ object AmIcons {
             Part("M7.8 10.6 H6.4 A1.6 1.6 0 0 0 4.8 12.2 V18.6 A1.6 1.6 0 0 0 6.4 20.2 H17.6 A1.6 1.6 0 0 0 19.2 18.6 V12.2 A1.6 1.6 0 0 0 17.6 10.6 H16.2"),
         )
     }
+    val Disc by lazy {
+        icon(
+            "Disc",
+            Part(circle(12f, 12f, 8.6f)),
+            Part(circle(12f, 12f, 2.6f)),
+            Part("M12 6.8 A5.2 5.2 0 0 1 17.2 12"),
+            Part("M12 17.2 A5.2 5.2 0 0 1 6.8 12"),
+        )
+    }
+    val Cassette by lazy {
+        icon(
+            "Cassette",
+            Part("M4.6 6.5 H19.4 A1.8 1.8 0 0 1 21.2 8.3 V16.2 A1.8 1.8 0 0 1 19.4 18 H4.6 A1.8 1.8 0 0 1 2.8 16.2 V8.3 A1.8 1.8 0 0 1 4.6 6.5 Z"),
+            Part(circle(8.2f, 12f, 1.9f)),
+            Part(circle(15.8f, 12f, 1.9f)),
+            Part("M10.1 12 H13.9"),
+            Part("M6.8 18 L8.1 15.6 H15.9 L17.2 18"),
+        )
+    }
+    val Sparkles by lazy {
+        icon(
+            "Sparkles",
+            Part("M12 3.4 L13.7 8.9 L19.2 10.6 L13.7 12.3 L12 17.8 L10.3 12.3 L4.8 10.6 L10.3 8.9 Z"),
+            Part("M18.4 15.2 L19.1 17.4 L21.3 18.1 L19.1 18.8 L18.4 21 L17.7 18.8 L15.5 18.1 L17.7 17.4 Z", stroke = 1.4f),
+        )
+    }
+    val FolderMusic by lazy {
+        icon(
+            "FolderMusic",
+            Part("M3.5 7.4 A1.6 1.6 0 0 1 5.1 5.8 H9.4 L11.4 8 H18.9 A1.6 1.6 0 0 1 20.5 9.6 V17.4 A1.6 1.6 0 0 1 18.9 19 H5.1 A1.6 1.6 0 0 1 3.5 17.4 Z"),
+            Part(circle(11.3f, 14.9f, 1.5f), fill = true, stroke = 0f),
+            Part("M12.8 14.9 V10.8 L15.8 11.7"),
+        )
+    }
+    val DesktopHandoff by lazy {
+        icon(
+            "DesktopHandoff",
+            Part("M4.2 5.4 H17.2 A1.4 1.4 0 0 1 18.6 6.8 V13.6 A1.4 1.4 0 0 1 17.2 15 H4.2 A1.4 1.4 0 0 1 2.8 13.6 V6.8 A1.4 1.4 0 0 1 4.2 5.4 Z"),
+            Part("M8.2 15 V18.6"),
+            Part("M6.2 18.6 H12.4"),
+            Part("M15.8 12.2 H21.2 V19.6 A1 1 0 0 1 20.2 20.6 H16.8 A1 1 0 0 1 15.8 19.6 Z"),
+        )
+    }
+    val ShareCard by lazy {
+        icon(
+            "ShareCard",
+            Part("M5.6 3.6 H18.4 A1.8 1.8 0 0 1 20.2 5.4 V18.6 A1.8 1.8 0 0 1 18.4 20.4 H5.6 A1.8 1.8 0 0 1 3.8 18.6 V5.4 A1.8 1.8 0 0 1 5.6 3.6 Z"),
+            Part("M7.2 7 H16.8 V13.6 H7.2 Z"),
+            Part("M7.2 16.8 H13.8"),
+        )
+    }
 }

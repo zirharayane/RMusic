@@ -76,3 +76,83 @@ REVOKE ALL ON TABLE public.fav_artists FROM anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.playlists TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.liked_tracks TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.fav_artists TO authenticated;
+
+-- 10. Instant Phone <-> Desktop Playback Handoff Table
+CREATE TABLE IF NOT EXISTS public.playback_handoff (
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    device_name TEXT DEFAULT '',
+    platform TEXT NOT NULL DEFAULT 'android',
+    track_id TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    artists TEXT DEFAULT '',
+    thumbnail TEXT,
+    duration_seconds INT,
+    position_ms BIGINT NOT NULL DEFAULT 0,
+    is_playing BOOLEAN NOT NULL DEFAULT TRUE,
+    queue_json TEXT NOT NULL DEFAULT '[]',
+    updated_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+    PRIMARY KEY (user_id, device_id)
+);
+
+ALTER TABLE public.playback_handoff ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can manage their own playback handoff" ON public.playback_handoff;
+CREATE POLICY "Users can manage their own playback handoff"
+    ON public.playback_handoff
+    FOR ALL
+    USING (auth.uid() = user_id)
+    WITH CHECK (auth.uid() = user_id);
+
+REVOKE ALL ON TABLE public.playback_handoff FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.playback_handoff TO authenticated;
+
+-- 11. Collaborative Shared Playlists Table
+CREATE TABLE IF NOT EXISTS public.collab_playlists (
+    playlist_id TEXT NOT NULL,
+    member_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    invite_code TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'editor',
+    joined_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+    updated_at BIGINT NOT NULL DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+    PRIMARY KEY (playlist_id, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_collab_playlists_invite_code
+    ON public.collab_playlists (invite_code);
+
+ALTER TABLE public.collab_playlists ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Authenticated users can read collab playlists" ON public.collab_playlists;
+CREATE POLICY "Authenticated users can read collab playlists"
+    ON public.collab_playlists
+    FOR SELECT
+    TO authenticated
+    USING (true);
+
+DROP POLICY IF EXISTS "Users can join or update their own collab membership" ON public.collab_playlists;
+CREATE POLICY "Users can join or update their own collab membership"
+    ON public.collab_playlists
+    FOR INSERT
+    TO authenticated
+    WITH CHECK (auth.uid() = member_id);
+
+DROP POLICY IF EXISTS "Users can update their own collab membership" ON public.collab_playlists;
+CREATE POLICY "Users can update their own collab membership"
+    ON public.collab_playlists
+    FOR UPDATE
+    TO authenticated
+    USING (auth.uid() = member_id OR auth.uid() = owner_id)
+    WITH CHECK (auth.uid() = member_id OR auth.uid() = owner_id);
+
+DROP POLICY IF EXISTS "Users can leave or owners can remove collab members" ON public.collab_playlists;
+CREATE POLICY "Users can leave or owners can remove collab members"
+    ON public.collab_playlists
+    FOR DELETE
+    TO authenticated
+    USING (auth.uid() = member_id OR auth.uid() = owner_id);
+
+REVOKE ALL ON TABLE public.collab_playlists FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.collab_playlists TO authenticated;

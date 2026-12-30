@@ -2,17 +2,24 @@ package app.ammusic.ui.library
 
 import app.ammusic.youtube.tr
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -21,11 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -37,12 +47,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ammusic.data.UserSettings
 import app.ammusic.data.library.DownloadState
+import app.ammusic.data.library.SmartPlaylist
+import app.ammusic.data.library.SmartPlaylistsRepository
 import app.ammusic.data.library.songCount
+import app.ammusic.data.local.LocalAudioScanner
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.launch
 import app.ammusic.ui.LibraryKind
 import app.ammusic.ui.LibraryViewModel
 import app.ammusic.ui.components.AmIcon
@@ -86,23 +105,378 @@ private val Shelves get() = listOf(
     Shelf(LibraryKind.Recap, tr("Récap", "Recap"), AmIcons.Chart),
 )
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface LibraryExtrasEntryPoint {
+    fun smartPlaylists(): SmartPlaylistsRepository
+    fun localScanner(): LocalAudioScanner
+}
+
+private val CoreShelves get() = listOf(
+    Shelf(LibraryKind.Playlists, "Playlists", AmIcons.Playlist),
+    Shelf(LibraryKind.Artists, tr("Artistes", "Artists"), AmIcons.Artist),
+    Shelf(LibraryKind.Albums, "Albums", AmIcons.Album),
+)
+
 @Composable
 fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewModel()) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val account by viewModel.account.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
+    val liked by viewModel.liked.collectAsStateWithLifecycle()
+    val downloaded by viewModel.downloaded.collectAsStateWithLifecycle()
+    val downloadBytes by viewModel.downloadBytes.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val settings by UserSettings.state.collectAsStateWithLifecycle()
     val actions = LocalActions.current
+
+    val extras = remember(context.applicationContext) {
+        EntryPointAccessors.fromApplication(context.applicationContext, LibraryExtrasEntryPoint::class.java)
+    }
+    var smartPlaylists by remember { mutableStateOf<List<SmartPlaylist>>(emptyList()) }
+    var localTracks by remember { mutableStateOf<List<YtTrack>>(emptyList()) }
+    var showLocalList by rememberSaveable { mutableStateOf(false) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            scope.launch {
+                localTracks = extras.localScanner().scan()
+                showLocalList = true
+            }
+        }
+    }
+
     LaunchedEffect(account) { viewModel.refresh() }
+    LaunchedEffect(liked.size, history.size) {
+        smartPlaylists = extras.smartPlaylists().load()
+    }
+    LaunchedEffect(Unit) {
+        if (extras.localScanner().hasPermission()) {
+            localTracks = extras.localScanner().scan()
+        }
+    }
 
     LargeTitleScreen(title = tr("Bibliothèque", "Library"), trailing = { ProfileButton(onProfile) }) {
-        itemsIndexed(Shelves, key = { _, shelf -> shelf.kind }, contentType = { _, _ -> "shelf" }) { index, shelf ->
-            ShelfRow(shelf, divided = index < Shelves.lastIndex) { actions.openLibrary(shelf.kind) }
+        // 2x2 Liquid Glass Bento Grid
+        item(key = "bento", contentType = "bento") {
+            LibraryBentoGrid(
+                likedCount = liked.size,
+                autoDownloadLiked = settings.autoDownloadLiked,
+                downloadCount = downloaded.size,
+                downloadBytes = downloadBytes,
+                historyCount = history.size,
+                onLiked = { actions.openLibrary(LibraryKind.Liked) },
+                onDownloads = { actions.openLibrary(LibraryKind.Downloads) },
+                onHistory = { actions.openLibrary(LibraryKind.History) },
+                onRecap = { actions.openLibrary(LibraryKind.Recap) },
+            )
         }
+
+        // Core Navigation Rows (Playlists, Artists, Albums + On This Phone MP3)
+        itemsIndexed(CoreShelves, key = { _, shelf -> shelf.kind }, contentType = { _, _ -> "shelf" }) { _, shelf ->
+            ShelfRow(shelf, divided = true) { actions.openLibrary(shelf.kind) }
+        }
+        item(key = "localAudio", contentType = "localAudio") {
+            val hasPerm = extras.localScanner().hasPermission()
+            LocalAudioRow(
+                count = localTracks.size,
+                hasPermission = hasPerm,
+                expanded = showLocalList,
+                onClick = {
+                    if (!hasPerm) {
+                        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            android.Manifest.permission.READ_MEDIA_AUDIO
+                        } else {
+                            android.Manifest.permission.READ_EXTERNAL_STORAGE
+                        }
+                        audioPermissionLauncher.launch(perm)
+                    } else {
+                        scope.launch {
+                            localTracks = extras.localScanner().scan()
+                            showLocalList = !showLocalList
+                        }
+                    }
+                },
+            )
+        }
+        if (showLocalList && localTracks.isNotEmpty()) {
+            itemsIndexed(localTracks.take(12), key = { _, t -> "local:${t.id}" }, contentType = { _, _ -> "localTrack" }) { idx, track ->
+                ItemRow(
+                    item = track,
+                    origin = "library:local",
+                    modifier = Modifier.fillMaxWidth().animateItem().listRow(),
+                    onClick = { actions.playAll(localTracks, idx, null) },
+                )
+            }
+        }
+
+        // Smart Auto-Playlists (#22)
+        if (smartPlaylists.isNotEmpty()) {
+            item(key = "smartHeader", contentType = "header") {
+                SectionHeader(tr("Playlists intelligentes", "Smart Auto-Playlists"), top = 26.dp)
+            }
+            item(key = "smartStrip", contentType = "smartStrip") {
+                SmartPlaylistsStrip(smartPlaylists) { playlist ->
+                    actions.playAll(playlist.tracks, 0, null)
+                }
+            }
+        }
+
         if (recent.isNotEmpty()) {
             item(key = "recentHeader", contentType = "header") { SectionHeader(tr("Ajouts récents", "Recently added")) }
             tileGrid(recent, "library")
         } else {
             item(key = "empty", contentType = "text") {
                 EmptyState(AmIcons.Library, tr("Bibliothèque vide", "Your library is empty"), text = tr("Ajoutez des albums, des playlists ou des artistes.", "Add albums, playlists or artists."))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryBentoGrid(
+    likedCount: Int,
+    autoDownloadLiked: Boolean,
+    downloadCount: Int,
+    downloadBytes: Long,
+    historyCount: Int,
+    onLiked: () -> Unit,
+    onDownloads: () -> Unit,
+    onHistory: () -> Unit,
+    onRecap: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Liked Songs — warm orange tinted glass card
+            BentoCard(
+                modifier = Modifier.weight(1f),
+                backgroundBrush = Brush.linearGradient(
+                    listOf(Color(0x3DFF6B00), Color(0x1AFF8533), AmTheme.colors.surface.copy(alpha = 0.85f)),
+                ),
+                borderColor = Color(0x55FF6B00),
+                icon = AmIcons.HeartFilled,
+                iconTint = Color(0xFFFF6B00),
+                title = tr("Titres aimés", "Liked Songs"),
+                subtitle = songCount(likedCount),
+                badge = if (autoDownloadLiked) tr("AUTO", "AUTO") else null,
+                onClick = onLiked,
+            )
+            // Downloads — cool glass card
+            BentoCard(
+                modifier = Modifier.weight(1f),
+                backgroundBrush = Brush.linearGradient(
+                    listOf(Color(0x2E0EA5E9), Color(0x1438BDF8), AmTheme.colors.surface.copy(alpha = 0.85f)),
+                ),
+                borderColor = Color(0x4438BDF8),
+                icon = AmIcons.Download,
+                iconTint = Color(0xFF38BDF8),
+                title = tr("Téléchargés", "Downloads"),
+                subtitle = if (downloadCount > 0) "$downloadCount · ${storageSize(downloadBytes)}" else tr("Hors ligne", "Offline ready"),
+                onClick = onDownloads,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // History — sleek neutral glass card
+            BentoCard(
+                modifier = Modifier.weight(1f),
+                backgroundBrush = Brush.linearGradient(
+                    listOf(AmTheme.colors.surfaceHigh.copy(alpha = 0.9f), AmTheme.colors.surface.copy(alpha = 0.85f)),
+                ),
+                borderColor = AmTheme.colors.hairline,
+                icon = AmIcons.Clock,
+                iconTint = AmTheme.colors.text,
+                title = tr("Historique", "History"),
+                subtitle = if (historyCount > 0) tr("$historyCount récents", "$historyCount recent") else tr("Récemment écoutés", "Recently played"),
+                onClick = onHistory,
+            )
+            // Wrapped / Recap — vibrant ambient gradient card
+            BentoCard(
+                modifier = Modifier.weight(1f),
+                backgroundBrush = Brush.linearGradient(
+                    listOf(Color(0xFFFF6B00), Color(0xFFE0457B), Color(0xFF7B3FE4)),
+                ),
+                borderColor = Color(0x44FFFFFF),
+                icon = AmIcons.Chart,
+                iconTint = Color.White,
+                title = tr("Wrapped", "Wrapped"),
+                subtitle = tr("Ouvrir la story", "Open story"),
+                contentColor = Color.White,
+                subtitleColor = Color(0xE0FFFFFF),
+                onClick = onRecap,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BentoCard(
+    modifier: Modifier,
+    backgroundBrush: Brush,
+    borderColor: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    badge: String? = null,
+    contentColor: Color = AmTheme.colors.text,
+    subtitleColor: Color = AmTheme.colors.textSecondary,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .height(116.dp)
+            .clip(shape)
+            .background(backgroundBrush)
+            .border(0.85.dp, borderColor, shape)
+            .pressable(scale = 0.95f, haptic = true, label = title, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (contentColor == Color.White) Color(0x33FFFFFF) else iconTint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                AmIcon(icon, tint = iconTint, size = 18.dp)
+            }
+            if (badge != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFF6B00), Color(0xFFFF9248))))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    AmText(
+                        badge,
+                        style = AmTheme.type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.08.em),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Column {
+            AmText(title, style = AmTheme.type.headline.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = contentColor, maxLines = 1)
+            AmText(subtitle, style = AmTheme.type.caption.copy(fontSize = 12.sp), color = subtitleColor, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+        }
+    }
+}
+
+@Composable
+private fun LocalAudioRow(
+    count: Int,
+    hasPermission: Boolean,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = AmTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressable(scale = 0.98f, label = tr("Sur ce téléphone", "On This Phone"), onClick = onClick)
+            .height(54.dp)
+            .padding(start = 20.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(colors.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AmIcon(AmIcons.Album, tint = colors.accent, size = 19.dp)
+        }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            AmText(
+                text = tr("Sur ce téléphone (MP3)", "On This Phone (MP3)"),
+                style = AmTheme.type.body.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                maxLines = 1,
+            )
+            AmText(
+                text = when {
+                    !hasPermission -> tr("Autoriser l'accès audio", "Tap to grant audio access")
+                    count > 0 -> tr("${songCount(count)} locaux", "${songCount(count)} local")
+                    else -> tr("Scanner les fichiers audio", "Tap to scan local audio")
+                },
+                style = AmTheme.type.caption,
+                color = colors.textSecondary,
+                maxLines = 1,
+            )
+        }
+        AmIcon(
+            if (expanded) AmIcons.ChevronDown else AmIcons.ChevronRight,
+            tint = colors.textTertiary,
+            size = 15.dp,
+        )
+    }
+}
+
+@Composable
+private fun SmartPlaylistsStrip(playlists: List<SmartPlaylist>, onPlay: (SmartPlaylist) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(playlists, key = { it.id }) { smart ->
+            val accent = Color(smart.accentHex)
+            Column(
+                modifier = Modifier
+                    .width(164.dp)
+                    .height(106.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(accent.copy(alpha = 0.34f), AmTheme.colors.surface.copy(alpha = 0.92f)),
+                        ),
+                    )
+                    .border(0.85.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                    .pressable(scale = 0.95f, haptic = true, label = smart.title) { onPlay(smart) }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AmText(
+                        text = tr("AUTO", "AUTO"),
+                        style = AmTheme.type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.em),
+                        color = accent,
+                    )
+                    AmIcon(AmIcons.Play, tint = accent, size = 14.dp)
+                }
+                Column {
+                    AmText(smart.title, style = AmTheme.type.headline.copy(fontSize = 15.sp), maxLines = 1)
+                    AmText(
+                        text = songCount(smart.tracks.size),
+                        style = AmTheme.type.caption,
+                        color = AmTheme.colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

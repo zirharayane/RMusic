@@ -35,6 +35,9 @@ data class Settings(
     val sendHistory: Boolean = true,
     val crossfadeSeconds: Int = 0,
     val autoDownloadLiked: Boolean = false,
+    val glassClarity: Float = 0.55f,
+    val lowPerfMode: Boolean = false,
+    val deckStyle: Int = 0,
 )
 
 val CacheChoicesMb = listOf(256, 512, 1024, 2048)
@@ -69,6 +72,9 @@ object UserSettings {
             sendHistory = stored.getBoolean("sendHistory", true),
             crossfadeSeconds = stored.getInt("crossfadeSeconds", 0).coerceIn(0, 12),
             autoDownloadLiked = stored.getBoolean("autoDownloadLiked", false),
+            glassClarity = stored.getFloat("glassClarity", 0.55f).coerceIn(0f, 1f),
+            lowPerfMode = stored.getBoolean("lowPerfMode", false),
+            deckStyle = stored.getInt("deckStyle", 0).coerceIn(0, 3),
         )
         appLanguage = current.language.ifEmpty { null }
     }
@@ -98,6 +104,9 @@ object UserSettings {
             putBoolean("sendHistory", next.sendHistory)
             putInt("crossfadeSeconds", next.crossfadeSeconds)
             putBoolean("autoDownloadLiked", next.autoDownloadLiked)
+            putFloat("glassClarity", next.glassClarity.coerceIn(0f, 1f))
+            putBoolean("lowPerfMode", next.lowPerfMode)
+            putInt("deckStyle", next.deckStyle.coerceIn(0, 3))
         }
         if (languageChanged) {
             appLanguage = next.language.ifEmpty { null }

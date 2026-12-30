@@ -3,6 +3,7 @@ package app.ammusic.ui.components
 import app.ammusic.youtube.tr
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
@@ -18,23 +19,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import app.ammusic.data.UserSettings
 import app.ammusic.playback.PlayerState
 import app.ammusic.ui.player.PlayPauseIcon
 import app.ammusic.ui.player.PlayerSheetState
@@ -66,6 +82,7 @@ fun FloatingBars(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    onPrevious: () -> Unit = {},
 ) {
     val hasTrack = player.track != null
     val folded = collapsed && hasTrack
@@ -91,7 +108,7 @@ fun FloatingBars(
                         scaleY = scaleX
                     },
                 ) {
-                    MiniPlayer(player, sheet, onTogglePlay, onNext)
+                    MiniPlayer(player, sheet, onTogglePlay, onNext, onPrevious)
                 }
             }
         },
@@ -127,17 +144,41 @@ private fun TabBar(
     onExpand: () -> Unit,
 ) {
     val colors = AmTheme.colors
+    val settings by UserSettings.state.collectAsState()
     val position = animateFloatAsState(
         targetValue = current.ordinal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 420f),
+        animationSpec = if (settings.lowPerfMode) {
+            spring(dampingRatio = 1f, stiffness = 620f)
+        } else {
+            spring(dampingRatio = 0.68f, stiffness = 380f)
+        },
         label = "tabPill",
     )
+    val pillColor = colors.text.copy(alpha = 0.085f)
+    val count = Tab.entries.size
+    val targetIndex = current.ordinal.toFloat()
     Box(Modifier.fillMaxSize().barShadow().glass(CircleShape)) {
         Row(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = (1f - progress() * 2.2f).coerceIn(0f, 1f) }
-                .slidingPill({ position.value }, Tab.entries.size, colors.text.copy(alpha = 0.08f), corner = 28.dp),
+                .drawBehind {
+                    val cell = size.width / count
+                    val pad = 4.dp.toPx()
+                    val pos = position.value
+                    val stretch = if (settings.lowPerfMode) 0f else abs(targetIndex - pos).coerceIn(0f, 1f)
+                    val extraW = cell * 0.16f * stretch
+                    val squishY = 2.dp.toPx() * stretch
+                    val left = (pos * cell + pad - extraW / 2f).coerceAtLeast(pad)
+                    val maxRight = size.width - pad
+                    val right = (left + (cell - 2 * pad) + extraW).coerceAtMost(maxRight)
+                    drawRoundRect(
+                        color = pillColor,
+                        topLeft = Offset(left, pad + squishY),
+                        size = Size((right - left).coerceAtLeast(0f), size.height - 2 * (pad + squishY)),
+                        cornerRadius = CornerRadius(28.dp.toPx()),
+                    )
+                },
         ) {
             Tab.entries.forEach { tab ->
                 val tint by animateColorAsState(
@@ -172,14 +213,38 @@ private fun TabBar(
 }
 
 @Composable
-private fun MiniPlayer(player: PlayerState, sheet: PlayerSheetState, onTogglePlay: () -> Unit, onNext: () -> Unit) {
+private fun MiniPlayer(
+    player: PlayerState,
+    sheet: PlayerSheetState,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+) {
     val colors = AmTheme.colors
+    val settings by UserSettings.state.collectAsState()
     val track = player.track
     val active = player.isPlaying || player.isLoading
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val skipThresholdPx = remember(density) { with(density) { 68.dp.toPx() } }
+    val maxSwipePx = remember(density) { with(density) { 96.dp.toPx() } }
+    val swipeOffset = remember { Animatable(0f) }
+    var triggeredHaptic by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .onGloballyPositioned { sheet.miniBounds = it.boundsInRoot() }
+            .graphicsLayer {
+                val dx = swipeOffset.value
+                translationX = dx
+                if (!settings.lowPerfMode && abs(dx) > 0.5f) {
+                    val norm = (abs(dx) / maxSwipePx).coerceIn(0f, 1f)
+                    scaleX = 1f - 0.025f * norm
+                    scaleY = 1f - 0.015f * norm
+                }
+            }
             .barShadow()
             .glass(CircleShape)
             .draggable(
@@ -187,6 +252,47 @@ private fun MiniPlayer(player: PlayerState, sheet: PlayerSheetState, onTogglePla
                 orientation = Orientation.Vertical,
                 enabled = track != null,
                 onDragStopped = { sheet.settle(-it) },
+            )
+            .draggable(
+                state = rememberDraggableState { delta ->
+                    val next = (swipeOffset.value + delta * 0.72f).coerceIn(-maxSwipePx, maxSwipePx)
+                    scope.launch { swipeOffset.snapTo(next) }
+                    val over = abs(next) >= skipThresholdPx
+                    if (over && !triggeredHaptic) {
+                        triggeredHaptic = true
+                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    } else if (!over && triggeredHaptic) {
+                        triggeredHaptic = false
+                    }
+                },
+                orientation = Orientation.Horizontal,
+                enabled = track != null,
+                onDragStopped = { velocity ->
+                    val dx = swipeOffset.value
+                    val fastLeft = velocity < -900f && dx < -18f
+                    val fastRight = velocity > 900f && dx > 18f
+                    when {
+                        dx <= -skipThresholdPx || fastLeft -> {
+                            if (!triggeredHaptic) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onNext()
+                        }
+                        dx >= skipThresholdPx || fastRight -> {
+                            if (!triggeredHaptic) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onPrevious()
+                        }
+                    }
+                    triggeredHaptic = false
+                    scope.launch {
+                        swipeOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = if (settings.lowPerfMode) {
+                                spring(dampingRatio = 1f, stiffness = 520f)
+                            } else {
+                                spring(dampingRatio = 0.62f, stiffness = 420f)
+                            },
+                        )
+                    }
+                },
             )
             .pressable(scale = 0.985f, label = tr("Ouvrir le lecteur", "Open player")) { if (track != null) sheet.expand() }
             .padding(start = 8.dp, end = 4.dp),
@@ -231,8 +337,13 @@ private fun MiniPlayer(player: PlayerState, sheet: PlayerSheetState, onTogglePla
 @Composable
 private fun Modifier.barShadow(): Modifier {
     val dark = AmTheme.colors.isDark
+    val settings by UserSettings.state.collectAsState()
     return shadow(
-        elevation = if (dark) 10.dp else 18.dp,
+        elevation = when {
+            settings.lowPerfMode -> 4.dp
+            dark -> 10.dp
+            else -> 18.dp
+        },
         shape = CircleShape,
         ambientColor = Color.Black.copy(alpha = if (dark) 0.3f else 0.12f),
         spotColor = Color.Black.copy(alpha = if (dark) 0.4f else 0.18f),

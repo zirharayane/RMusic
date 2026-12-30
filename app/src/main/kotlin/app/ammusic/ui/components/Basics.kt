@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -47,6 +49,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import app.ammusic.data.UserSettings
 import app.ammusic.ui.theme.AmTheme
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -152,14 +156,36 @@ fun Modifier.cascade(index: Int, enabled: Boolean): Modifier = composed {
 @Composable
 fun Modifier.glass(shape: Shape, tintAlpha: Float = 0.6f, bordered: Boolean = true): Modifier {
     val colors = AmTheme.colors
+    val settings by UserSettings.state.collectAsState()
+    val clarity = settings.glassClarity.coerceIn(0f, 1f)
+    val rimBrush = if (bordered) {
+        val topAlpha = lerp(0.55f, 1.0f, clarity)
+        val midAlpha = lerp(0.18f, 0.30f, clarity)
+        val bottomAlpha = lerp(0.24f, 0.58f, clarity)
+        Brush.verticalGradient(
+            0f to colors.glassRim.copy(alpha = colors.glassRim.alpha * topAlpha),
+            0.42f to colors.hairline.copy(alpha = colors.hairline.alpha * midAlpha + 0.04f),
+            1f to colors.glassRim.copy(alpha = colors.glassRim.alpha * bottomAlpha),
+        )
+    } else {
+        null
+    }
+    if (settings.lowPerfMode) {
+        val fallbackAlpha = (lerp(0.94f, 0.78f, clarity) * (tintAlpha / 0.6f).coerceIn(0.6f, 1.15f)).coerceIn(0.62f, 0.96f)
+        val filled = clip(shape).background(colors.glassTint.copy(alpha = fallbackAlpha), shape)
+        return if (rimBrush != null) filled.border(0.75.dp, rimBrush, shape) else filled
+    }
+    val radius = lerp(34f, 14f, clarity).dp
+    val effectiveTint = (tintAlpha * lerp(1.18f, 0.38f, clarity)).coerceIn(0.14f, 0.90f)
+    val fallbackAlpha = lerp(0.96f, 0.76f, clarity)
     val style = HazeBlurStyle {
-        blurRadius(28.dp)
+        blurRadius(radius)
         backgroundColor(colors.glass)
-        colorEffects(listOf(HazeColorEffect.tint(colors.glass.copy(alpha = tintAlpha))))
-        fallbackColorEffect(HazeColorEffect.tint(colors.glass.copy(alpha = 0.96f)))
+        colorEffects(listOf(HazeColorEffect.tint(colors.glassTint.copy(alpha = effectiveTint))))
+        fallbackColorEffect(HazeColorEffect.tint(colors.glass.copy(alpha = fallbackAlpha)))
     }
     val blurred = clip(shape).hazeBlur(HazeInput.Sources(LocalHazeState.current), style)
-    return if (bordered) blurred.border(0.5.dp, colors.hairline, shape) else blurred
+    return if (rimBrush != null) blurred.border(0.75.dp, rimBrush, shape) else blurred
 }
 
 fun Modifier.slidingPill(position: () -> Float, count: Int, color: Color, corner: Dp, inset: Dp = 4.dp): Modifier =
