@@ -78,7 +78,9 @@ class PlayerController @Inject constructor(
     private var listening: Listening? = null
     private val _sleep = MutableStateFlow(SleepTimer())
     val sleep: StateFlow<SleepTimer> = _sleep.asStateFlow()
-    private val covers = HashMap<String, String?>()
+    private val covers = object : LinkedHashMap<String, String?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String?>?): Boolean = size > 200
+    }
 
     val positionMs: Long get() = player?.currentPosition ?: 0L
 
@@ -213,12 +215,15 @@ class PlayerController @Inject constructor(
             val player = player
             if (player != null && player.isPlaying) {
                 val start = player.volume
-                repeat(24) { step ->
-                    player.volume = start * (1f - (step + 1) / 24f)
-                    delay(150)
+                try {
+                    repeat(24) { step ->
+                        player.volume = start * (1f - (step + 1) / 24f)
+                        delay(150)
+                    }
+                    player.pause()
+                } finally {
+                    player.volume = start
                 }
-                player.pause()
-                player.volume = start
             }
             _sleep.value = SleepTimer()
         }
@@ -246,6 +251,9 @@ class PlayerController @Inject constructor(
         } else if (!player.isPlaying && current.resumedAt != null) {
             current.listenedMs += now - (current.resumedAt ?: now)
             current.resumedAt = null
+            if (current.listenedMs >= CountAfterMs && !UserSettings.current.historyPaused) {
+                library.recordListen(current.track, current.startedAt, current.listenedMs)
+            }
         }
     }
 

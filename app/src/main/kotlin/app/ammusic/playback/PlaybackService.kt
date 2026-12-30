@@ -76,6 +76,7 @@ fun trackUri(videoId: String) = "ammusic://track/$videoId".toUri()
 class PlaybackService : MediaLibraryService() {
     @Inject lateinit var library: LibraryRepository
     @Inject lateinit var downloads: DownloadRepository
+    @Inject lateinit var okHttp: OkHttpClient
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val retries = HashMap<String, Int>()
@@ -85,7 +86,7 @@ class PlaybackService : MediaLibraryService() {
     private var equalizer: Equalizer? = null
     private var saveJob: Job? = null
     private var widgetJob: Job? = null
-    private var widgetArt: Pair<String, Pair<Bitmap?, Int?>>? = null
+    @Volatile private var widgetArt: Pair<String, Pair<Bitmap?, Int?>>? = null
     private lateinit var sources: DefaultMediaSourceFactory
     private var fading: ExoPlayer? = null
     private var fadeJob: Job? = null
@@ -97,7 +98,7 @@ class PlaybackService : MediaLibraryService() {
         tree = LibraryTree(library, downloads)
         val cached = CacheDataSource.Factory()
             .setCache(audioCache(this))
-            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(OkHttpClient()))
+            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(okHttp))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         Loudness.init(this)
         val resolving = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, cached)) { spec -> resolve(spec) }
@@ -128,8 +129,9 @@ class PlaybackService : MediaLibraryService() {
         }
         scope.launch {
             while (true) {
-                delay(250)
-                maybeCrossfade()
+                val active = UserSettings.current.crossfadeSeconds > 0 && player.isPlaying
+                delay(if (active) 250L else 1_500L)
+                if (active) maybeCrossfade()
             }
         }
         scope.launch {
@@ -364,11 +366,12 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             retries[videoId] = attempt + 1
+            val backoffMs = minOf(8_000L, 600L * (1L shl attempt))
             scope.launch {
                 if (error.isHttpRejection()) {
                     withContext(Dispatchers.IO) { runCatching { YouTubeMusic.streams.reject(videoId) } }
                 }
-                delay(500)
+                delay(backoffMs)
                 if (player.currentMediaItem?.mediaId == videoId) player.prepare()
             }
         }
@@ -509,7 +512,7 @@ private var cache: SimpleCache? = null
 @Synchronized
 private fun audioCache(context: Context): SimpleCache = cache ?: SimpleCache(
     File(context.cacheDir, "audio"),
-    LeastRecentlyUsedCacheEvictor(Long.MAX_VALUE), // Unlimited audio cache
+    LeastRecentlyUsedCacheEvictor(UserSettings.current.cacheMb.toLong().coerceAtLeast(128L) * 1024L * 1024L),
     StandaloneDatabaseProvider(context.applicationContext),
 ).also { cache = it }
 

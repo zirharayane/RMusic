@@ -34,7 +34,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -95,16 +94,14 @@ data class CloudArtist(
 class SupabaseSyncManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val library: LibraryRepository,
+    private val client: OkHttpClient,
 ) {
-    var supabaseUrl: String = "https://upbetcpndwkvkjvfeaqo.supabase.co"
-    var supabaseAnonKey: String = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVwYmV0Y3BuZHdrdmtqdmZlYXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDM1MDksImV4cCI6MjEwODg3OTUwOX0.3W9999_0hlcPPj2R4lXH5JOrg72gedDAUtF1E-_sf2A"
+    val supabaseUrl: String = "https://upbetcpndwkvkjvfeaqo.supabase.co"
+    val supabaseAnonKey: String = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVwYmV0Y3BuZHdrdmtqdmZlYXFvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMDM1MDksImV4cCI6MjEwODg3OTUwOX0.3W9999_0hlcPPj2R4lXH5JOrg72gedDAUtF1E-_sf2A"
 
     private val prefs = context.getSharedPreferences("supabase_auth", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val client = OkHttpClient.Builder()
-        .callTimeout(15, TimeUnit.SECONDS)
-        .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -127,7 +124,7 @@ class SupabaseSyncManager @Inject constructor(
         scope.launch {
             library.playlists.debounce(2_000).collect { playlists ->
                 val user = _currentUser.value ?: return@collect
-                val token = prefs.getString("access_token", null) ?: return@collect
+                val token = validToken() ?: return@collect
                 if (playlists.isEmpty()) return@collect
                 for (p in playlists) {
                     try {
@@ -173,7 +170,7 @@ class SupabaseSyncManager @Inject constructor(
         scope.launch {
             library.liked.debounce(2_000).collect { likedTracks ->
                 val user = _currentUser.value ?: return@collect
-                val token = prefs.getString("access_token", null) ?: return@collect
+                val token = validToken() ?: return@collect
                 if (likedTracks.isEmpty()) return@collect
                 try {
                     val items = likedTracks.map { t ->
@@ -207,7 +204,7 @@ class SupabaseSyncManager @Inject constructor(
         scope.launch {
             library.artists.debounce(2_000).collect { artistsList ->
                 val user = _currentUser.value ?: return@collect
-                val token = prefs.getString("access_token", null) ?: return@collect
+                val token = validToken() ?: return@collect
                 if (artistsList.isEmpty()) return@collect
                 try {
                     val items = artistsList.map { a ->
@@ -364,11 +361,53 @@ class SupabaseSyncManager @Inject constructor(
         _currentUser.value = null
     }
 
+    private fun validToken(): String? {
+        val token = prefs.getString("access_token", null) ?: return null
+        val exp = jwtExpirySeconds(token)
+        val now = System.currentTimeMillis() / 1000L
+        return if (exp != null && exp - now < 60L) refreshSession() ?: token else token
+    }
+
+    private fun jwtExpirySeconds(jwt: String): Long? = runCatching {
+        val parts = jwt.split(".")
+        if (parts.size < 2) return null
+        val payload = String(Base64.decode(parts[1], Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
+        json.parseToJsonElement(payload).jsonObject["exp"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+    }.getOrNull()
+
+    private fun refreshSession(): String? {
+        val refreshToken = prefs.getString("refresh_token", null)?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val payload = """{"refresh_token":"$refreshToken"}""".toRequestBody(jsonMediaType)
+            val req = Request.Builder()
+                .url("$supabaseUrl/auth/v1/token?grant_type=refresh_token")
+                .header("apikey", supabaseAnonKey)
+                .post(payload)
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    Log.w("RMusicSync", "Token refresh failed (${res.code})")
+                    return null
+                }
+                val root = json.parseToJsonElement(res.body?.string() ?: return null).jsonObject
+                val newAccess = root["access_token"]?.jsonPrimitive?.contentOrNull ?: return null
+                val newRefresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull ?: refreshToken
+                prefs.edit()
+                    .putString("access_token", newAccess)
+                    .putString("refresh_token", newRefresh)
+                    .apply()
+                Log.i("RMusicSync", "Refreshed Supabase session token")
+                newAccess
+            }
+        }.onFailure {
+            Log.e("RMusicSync", "Token refresh exception: ${it.message}")
+        }.getOrNull()
+    }
+
     fun triggerFullSync() {
         val user = _currentUser.value ?: return
-        val token = prefs.getString("access_token", null) ?: return
-
         scope.launch {
+            val token = withContext(Dispatchers.IO) { validToken() } ?: return@launch
             _isSyncing.value = true
             try {
                 // 1. Pull remote data first so freshly installed apps get all user content
@@ -407,7 +446,7 @@ class SupabaseSyncManager @Inject constructor(
                 val tracks = list.map {
                     TrackRow(
                         id = it.track_id,
-                        title = it.title.ifBlank { "Titre" },
+                        title = it.title.ifBlank { app.ammusic.youtube.tr("Titre", "Track") },
                         artists = it.artist,
                         album = null,
                         thumbnail = it.thumbnail,

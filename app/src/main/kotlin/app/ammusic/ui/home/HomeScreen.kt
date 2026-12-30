@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,7 +46,6 @@ import app.ammusic.ui.components.Cover
 import app.ammusic.ui.components.ErrorState
 import app.ammusic.ui.components.ItemCarousel
 import app.ammusic.ui.components.ItemRow
-import app.ammusic.ui.components.LargeTitleScreen
 import app.ammusic.ui.components.LocalAccount
 import app.ammusic.ui.components.LocalActions
 import app.ammusic.ui.components.RowCoverSize

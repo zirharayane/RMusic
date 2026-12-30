@@ -1,6 +1,10 @@
 package app.ammusic.data.downloads
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.ammusic.data.UserSettings
@@ -39,8 +43,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import javax.inject.Named
 import javax.inject.Singleton
 
 private const val Tag = "AmDownloads"
@@ -56,11 +60,11 @@ class DownloadRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     library: LibraryRepository,
     private val lyrics: LyricsRepository,
+    @param:Named("download") private val client: OkHttpClient,
 ) {
     private val dao = library.dao
     private val dir = File(context.filesDir, "downloads").apply { mkdirs() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val completed = ConcurrentHashMap.newKeySet<String>()
 
     val states: StateFlow<Map<String, Int>> = dao.downloads()
@@ -82,7 +86,7 @@ class DownloadRepository @Inject constructor(
             dao.requeueDownloads()
             measure()
             if (dao.pendingDownloadCount() > 0) start()
-            completed.filterNot(lyrics::isKept).forEach { id -> dao.track(id)?.toTrack()?.let { runCatching { lyrics.keep(it) } } }
+            registerWifiResume()
         }
         scope.launch {
             var previousLikedIds: Set<String>? = null
@@ -139,6 +143,23 @@ class DownloadRepository @Inject constructor(
     private fun start() {
         runCatching { ContextCompat.startForegroundService(context, android.content.Intent(context, DownloadService::class.java)) }
             .onFailure { Log.w(Tag, "service : ${it.javaClass.simpleName}") }
+    }
+
+    private fun registerWifiResume() {
+        runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                .build()
+            cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    scope.launch {
+                        if (dao.pendingDownloadCount() > 0) start()
+                    }
+                }
+            })
+        }
     }
 
     suspend fun runQueue(onProgress: (DownloadProgress) -> Unit) = withContext(Dispatchers.IO) {

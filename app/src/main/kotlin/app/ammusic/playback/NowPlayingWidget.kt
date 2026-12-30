@@ -76,7 +76,7 @@ class NowPlayingWidget : AppWidgetProvider() {
                 setTextViewText(R.id.widget_artist, content.artist?.takeIf { it.isNotBlank() } ?: context.getString(R.string.widget_idle))
                 if (content.cover != null) setImageViewBitmap(R.id.widget_cover, content.cover) else setImageViewResource(R.id.widget_cover, R.mipmap.ic_launcher)
                 setImageViewResource(R.id.widget_play, if (content.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
-                setInt(R.id.widget_glow, "setColorFilter", content.tint ?: 0xFFFF3B5C.toInt())
+                setInt(R.id.widget_glow, "setColorFilter", content.tint ?: 0xFFFF6B00.toInt())
                 setInt(R.id.widget_glow, "setImageAlpha", if (content.tint != null) 150 else 70)
                 val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 setOnClickPendingIntent(R.id.widget_root, open)

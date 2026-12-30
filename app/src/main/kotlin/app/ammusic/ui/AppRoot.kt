@@ -163,7 +163,7 @@ fun AppRoot(
     } == true
     BackHandler(enabled = atOtherTabRoot) { selectTab(Tab.Home) }
     val barsAway by animateFloatAsState(
-        targetValue = if (entry?.destination?.hasRoute(LoginRoute::class) == true) 1f else 0f,
+        targetValue = if (entry?.destination?.let { d -> Tab.entries.any { d.hasRoute(it.route::class) } } == false) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = 300f),
         label = "barsAway",
     )

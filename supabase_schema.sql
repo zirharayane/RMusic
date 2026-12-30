@@ -6,15 +6,16 @@
 -- 1. Enable UUID Extension if not enabled
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- 2. Create Playlists Table
+-- 2. Create Playlists Table (composite PK prevents cross-user collisions)
 CREATE TABLE IF NOT EXISTS public.playlists (
-    id TEXT PRIMARY KEY,
+    id TEXT NOT NULL,
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     subtitle TEXT DEFAULT '',
     thumbnail TEXT,
     tracks_json TEXT DEFAULT '[]',
-    updated_at BIGINT DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT
+    updated_at BIGINT DEFAULT (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT,
+    PRIMARY KEY (user_id, id)
 );
 
 -- 3. Create Liked Songs Table
@@ -68,11 +69,10 @@ CREATE POLICY "Users can manage their favorite artists"
     USING (auth.uid() = user_id)
     WITH CHECK (auth.uid() = user_id);
 
--- 9. Explicit Grants for PostgREST & Auth Users (Fixes 42501 permission denied)
-GRANT ALL ON TABLE public.playlists TO authenticated;
-GRANT ALL ON TABLE public.liked_tracks TO authenticated;
-GRANT ALL ON TABLE public.fav_artists TO authenticated;
-GRANT ALL ON TABLE public.playlists TO anon;
-GRANT ALL ON TABLE public.liked_tracks TO anon;
-GRANT ALL ON TABLE public.fav_artists TO anon;
-
+-- 9. Grants scoped to authenticated users only (no blanket anon write access)
+REVOKE ALL ON TABLE public.playlists FROM anon;
+REVOKE ALL ON TABLE public.liked_tracks FROM anon;
+REVOKE ALL ON TABLE public.fav_artists FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.playlists TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.liked_tracks TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.fav_artists TO authenticated;

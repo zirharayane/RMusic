@@ -85,14 +85,17 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return
         if (uri.scheme == "rmusic" && uri.host == "auth-callback") {
             val raw = uri.fragment ?: uri.query ?: return
-            val params = raw.split("&").mapNotNull {
-                val parts = it.split("=")
-                if (parts.size == 2) parts[0] to parts[1] else null
+            val params = raw.split("&").mapNotNull { entry ->
+                val idx = entry.indexOf('=')
+                if (idx <= 0) return@mapNotNull null
+                val key = java.net.URLDecoder.decode(entry.substring(0, idx), Charsets.UTF_8.name())
+                val value = java.net.URLDecoder.decode(entry.substring(idx + 1), Charsets.UTF_8.name())
+                key to value
             }.toMap()
 
             val accessToken = params["access_token"]
-            val refreshToken = params["refresh_token"] ?: ""
-            if (accessToken != null) {
+            val refreshToken = params["refresh_token"].orEmpty()
+            if (!accessToken.isNullOrBlank()) {
                 cloudSync.handleAuthCallback(
                     accessToken = accessToken,
                     refreshToken = refreshToken,
