@@ -27,3 +27,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Optional jsoup RE2J regex dependency
+-dontwarn com.google.re2j.**

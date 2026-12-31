@@ -153,11 +153,6 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
     LaunchedEffect(liked.size, history.size) {
         smartPlaylists = extras.smartPlaylists().load()
     }
-    LaunchedEffect(Unit) {
-        if (extras.localScanner().hasPermission()) {
-            localTracks = extras.localScanner().scan()
-        }
-    }
 
     LargeTitleScreen(title = tr("Bibliothèque", "Library"), trailing = { ProfileButton(onProfile) }) {
         // 2x2 Liquid Glass Bento Grid
