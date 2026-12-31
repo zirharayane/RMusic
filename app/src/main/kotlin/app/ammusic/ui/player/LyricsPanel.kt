@@ -158,15 +158,6 @@ fun LyricsPanel(progress: () -> Float, top: Dp, state: PlayerState, player: Play
                 AmText(state.track?.title.orEmpty(), style = AmTheme.type.headline, color = Color.White, maxLines = 1)
                 AmText(state.track?.artists.orEmpty(), style = AmTheme.type.subhead, color = Soft, maxLines = 1)
             }
-            if (synced != null && !selecting) {
-                IconButton(
-                    icon = AmIcons.Translate,
-                    label = if (settings.translateLyrics) tr("Masquer la traduction", "Hide translation") else tr("Traduire", "Translate"),
-                    onClick = { UserSettings.update { copy(translateLyrics = !translateLyrics) } },
-                    tint = if (settings.translateLyrics) Color.White else Soft,
-                )
-                IconButton(AmIcons.Share, label = tr("Partager des paroles", "Share lyrics"), onClick = { selecting = true }, tint = Soft)
-            }
             IconButton(AmIcons.ChevronDown, label = tr("Fermer les paroles", "Close lyrics"), onClick = onClose, tint = Color.White)
         }
         if (settings.translateLyrics && translation?.sameLanguage == true && !selecting) {
@@ -214,6 +205,50 @@ fun LyricsPanel(progress: () -> Float, top: Dp, state: PlayerState, player: Play
                 },
             )
         } else {
+        if (synced != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (settings.translateLyrics) Color.White else Color(0x28FFFFFF))
+                        .pressable(scale = 0.94f, haptic = true, label = tr("Traduire", "Translate")) {
+                            UserSettings.update { copy(translateLyrics = !translateLyrics) }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    AmIcon(AmIcons.Translate, tint = if (settings.translateLyrics) Color(0xFF121216) else Color.White, size = 16.dp)
+                    AmText(
+                        text = tr("Traduire", "Translate"),
+                        style = AmTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (settings.translateLyrics) Color(0xFF121216) else Color.White,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x28FFFFFF))
+                        .pressable(scale = 0.94f, haptic = true, label = tr("Partager", "Share")) {
+                            selecting = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    AmIcon(AmIcons.Share, tint = Color.White, size = 16.dp)
+                    AmText(
+                        text = tr("Partager", "Share"),
+                        style = AmTheme.type.subhead.copy(fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
         state.track?.let { track ->
             Box(Modifier.padding(start = 28.dp, end = 28.dp, top = 6.dp)) {
                 ProgressSection(track.id, state.isPlaying, state.durationMs, player)

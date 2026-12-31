@@ -53,8 +53,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.ammusic.data.UserSettings
 import app.ammusic.data.library.DownloadState
-import app.ammusic.data.library.SmartPlaylist
-import app.ammusic.data.library.SmartPlaylistsRepository
 import app.ammusic.data.library.songCount
 import app.ammusic.data.local.LocalAudioScanner
 import dagger.hilt.EntryPoint
@@ -100,7 +98,6 @@ private val Shelves get() = listOf(
     Shelf(LibraryKind.Artists, tr("Artistes", "Artists"), AmIcons.Artist),
     Shelf(LibraryKind.Albums, "Albums", AmIcons.Album),
     Shelf(LibraryKind.Liked, tr("Titres aimés", "Liked songs"), AmIcons.Heart),
-    Shelf(LibraryKind.Downloads, tr("Téléchargés", "Downloaded"), AmIcons.Download),
     Shelf(LibraryKind.History, tr("Historique", "History"), AmIcons.Clock),
     Shelf(LibraryKind.Recap, tr("Récap", "Recap"), AmIcons.Chart),
 )
@@ -108,7 +105,6 @@ private val Shelves get() = listOf(
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface LibraryExtrasEntryPoint {
-    fun smartPlaylists(): SmartPlaylistsRepository
     fun localScanner(): LocalAudioScanner
 }
 
@@ -134,7 +130,6 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
     val extras = remember(context.applicationContext) {
         EntryPointAccessors.fromApplication(context.applicationContext, LibraryExtrasEntryPoint::class.java)
     }
-    var smartPlaylists by remember { mutableStateOf<List<SmartPlaylist>>(emptyList()) }
     var localTracks by remember { mutableStateOf<List<YtTrack>>(emptyList()) }
     var showLocalList by rememberSaveable { mutableStateOf(false) }
 
@@ -150,21 +145,14 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
     }
 
     LaunchedEffect(account) { viewModel.refresh() }
-    LaunchedEffect(liked.size, history.size) {
-        smartPlaylists = extras.smartPlaylists().load()
-    }
 
     LargeTitleScreen(title = tr("Bibliothèque", "Library"), trailing = { ProfileButton(onProfile) }) {
-        // 2x2 Liquid Glass Bento Grid
+        // Liked Songs (auto-saved offline) + History & Wrapped bento grid
         item(key = "bento", contentType = "bento") {
             LibraryBentoGrid(
                 likedCount = liked.size,
-                autoDownloadLiked = settings.autoDownloadLiked,
-                downloadCount = downloaded.size,
-                downloadBytes = downloadBytes,
                 historyCount = history.size,
                 onLiked = { actions.openLibrary(LibraryKind.Liked) },
-                onDownloads = { actions.openLibrary(LibraryKind.Downloads) },
                 onHistory = { actions.openLibrary(LibraryKind.History) },
                 onRecap = { actions.openLibrary(LibraryKind.Recap) },
             )
@@ -218,18 +206,6 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
             }
         }
 
-        // Smart Auto-Playlists (#22)
-        if (smartPlaylists.isNotEmpty()) {
-            item(key = "smartHeader", contentType = "header") {
-                SectionHeader(tr("Playlists intelligentes", "Smart Auto-Playlists"), top = 26.dp)
-            }
-            item(key = "smartStrip", contentType = "smartStrip") {
-                SmartPlaylistsStrip(smartPlaylists) { playlist ->
-                    actions.playAll(playlist.tracks, 0, null)
-                }
-            }
-        }
-
         if (recent.isNotEmpty()) {
             item(key = "recentHeader", contentType = "header") { SectionHeader(tr("Ajouts récents", "Recently added")) }
             tileGrid(recent, "library")
@@ -244,12 +220,8 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
 @Composable
 private fun LibraryBentoGrid(
     likedCount: Int,
-    autoDownloadLiked: Boolean,
-    downloadCount: Int,
-    downloadBytes: Long,
     historyCount: Int,
     onLiked: () -> Unit,
-    onDownloads: () -> Unit,
     onHistory: () -> Unit,
     onRecap: () -> Unit,
 ) {
@@ -259,38 +231,19 @@ private fun LibraryBentoGrid(
             .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        // Liked Songs — full-width warm glass card (automatically saved offline)
+        BentoCard(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Liked Songs — warm orange tinted glass card
-            BentoCard(
-                modifier = Modifier.weight(1f),
-                backgroundBrush = Brush.linearGradient(
-                    listOf(Color(0x3DFF6B00), Color(0x1AFF8533), AmTheme.colors.surface.copy(alpha = 0.85f)),
-                ),
-                borderColor = Color(0x55FF6B00),
-                icon = AmIcons.HeartFilled,
-                iconTint = Color(0xFFFF6B00),
-                title = tr("Titres aimés", "Liked Songs"),
-                subtitle = songCount(likedCount),
-                badge = if (autoDownloadLiked) tr("AUTO", "AUTO") else null,
-                onClick = onLiked,
-            )
-            // Downloads — cool glass card
-            BentoCard(
-                modifier = Modifier.weight(1f),
-                backgroundBrush = Brush.linearGradient(
-                    listOf(Color(0x2E0EA5E9), Color(0x1438BDF8), AmTheme.colors.surface.copy(alpha = 0.85f)),
-                ),
-                borderColor = Color(0x4438BDF8),
-                icon = AmIcons.Download,
-                iconTint = Color(0xFF38BDF8),
-                title = tr("Téléchargés", "Downloads"),
-                subtitle = if (downloadCount > 0) "$downloadCount · ${storageSize(downloadBytes)}" else tr("Hors ligne", "Offline ready"),
-                onClick = onDownloads,
-            )
-        }
+            backgroundBrush = Brush.linearGradient(
+                listOf(Color(0x42FF6B00), Color(0x1EFF8533), AmTheme.colors.surface.copy(alpha = 0.88f)),
+            ),
+            borderColor = Color(0x55FF6B00),
+            icon = AmIcons.HeartFilled,
+            iconTint = Color(0xFFFF6B00),
+            title = tr("Titres aimés", "Liked Songs"),
+            subtitle = if (likedCount > 0) "${songCount(likedCount)} · ${tr("Disponible hors ligne", "Available offline")}" else tr("Enregistrés hors ligne automatiquement", "Automatically saved offline"),
+            onClick = onLiked,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -439,55 +392,6 @@ private fun LocalAudioRow(
 }
 
 @Composable
-private fun SmartPlaylistsStrip(playlists: List<SmartPlaylist>, onPlay: (SmartPlaylist) -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(playlists, key = { it.id }) { smart ->
-            val accent = Color(smart.accentHex)
-            Column(
-                modifier = Modifier
-                    .width(164.dp)
-                    .height(106.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(accent.copy(alpha = 0.34f), AmTheme.colors.surface.copy(alpha = 0.92f)),
-                        ),
-                    )
-                    .border(0.85.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                    .pressable(scale = 0.95f, haptic = true, label = smart.title) { onPlay(smart) }
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AmText(
-                        text = tr("AUTO", "AUTO"),
-                        style = AmTheme.type.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.1.em),
-                        color = accent,
-                    )
-                    AmIcon(AmIcons.Play, tint = accent, size = 14.dp)
-                }
-                Column {
-                    AmText(smart.title, style = AmTheme.type.headline.copy(fontSize = 15.sp), maxLines = 1)
-                    AmText(
-                        text = songCount(smart.tracks.size),
-                        style = AmTheme.type.caption,
-                        color = AmTheme.colors.textSecondary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ShelfRow(shelf: Shelf, divided: Boolean, onClick: () -> Unit) {
     val colors = AmTheme.colors
     Row(
@@ -581,48 +485,14 @@ fun LibraryListScreen(kind: String, viewModel: LibraryViewModel = hiltViewModel(
         trailing = {
             when {
                 kind == LibraryKind.Liked -> {
-                    val autoOn = UserSettings.current.autoDownloadLiked
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (autoOn) AmTheme.colors.accent else AmTheme.colors.surface)
-                                .pressable(haptic = true, label = if (autoOn) "Auto-download ON" else "Auto-download OFF") {
-                                    val next = !autoOn
-                                    UserSettings.update { copy(autoDownloadLiked = next) }
-                                    if (next && liked.isNotEmpty()) {
-                                        actions.download(liked)
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AmIcon(
-                                    AmIcons.Download,
-                                    tint = if (autoOn) Color.White else AmTheme.colors.textSecondary,
-                                    size = 15.dp,
-                                )
-                                AmText(
-                                    text = if (autoOn) tr("AUTO ACTIF", "AUTO ON") else tr("AUTO", "AUTO"),
-                                    style = AmTheme.type.footnote.copy(fontWeight = FontWeight.Bold),
-                                    color = if (autoOn) Color.White else AmTheme.colors.textSecondary,
-                                )
-                            }
-                        }
-                        if (liked.isNotEmpty()) {
-                            IconButton(
-                                AmIcons.Download,
-                                label = tr("Tout télécharger", "Download all"),
-                                onClick = { actions.download(liked) },
-                                tint = AmTheme.colors.accent,
-                                iconSize = 22.dp,
-                            )
-                        }
+                    if (liked.isNotEmpty()) {
+                        IconButton(
+                            AmIcons.Download,
+                            label = tr("Tout télécharger", "Download all"),
+                            onClick = { actions.download(liked) },
+                            tint = AmTheme.colors.accent,
+                            iconSize = 22.dp,
+                        )
                     }
                 }
                 kind == LibraryKind.History && history.isNotEmpty() ->

@@ -23,6 +23,7 @@ import android.content.Intent
 import app.ammusic.data.UserSettings
 import app.ammusic.data.cloud.CloudUser
 import app.ammusic.data.cloud.SupabaseSyncManager
+import app.ammusic.data.update.AppUpdateManager
 import app.ammusic.ui.AppRoot
 import app.ammusic.ui.theme.AccentChoices
 import app.ammusic.ui.theme.AmTheme
@@ -33,6 +34,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var cloudSync: SupabaseSyncManager
+    @Inject lateinit var updateManager: AppUpdateManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,8 +45,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            registerForActivityResult(ActivityResultContracts.RequestPermission()) {}.launch(Manifest.permission.POST_NOTIFICATIONS)
+            registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) {
+                    updateManager.retryPendingNotification()
+                }
+            }.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        updateManager.checkUpdateIfDue(cooldownMs = 0L)
         setContent {
             val settings by UserSettings.state.collectAsStateWithLifecycle()
             val themeMode = ThemeMode.entries[settings.theme.coerceIn(0, ThemeMode.entries.lastIndex)]
@@ -74,6 +81,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateManager.checkUpdateIfDue()
     }
 
     override fun onNewIntent(intent: Intent) {

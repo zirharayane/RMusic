@@ -315,18 +315,28 @@ private fun PlayerContent(
 
         Column(
             Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = 1f - fade().coerceIn(0f, 1f) },
-            verticalArrangement = Arrangement.SpaceEvenly,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    AmText(track.title, style = AmTheme.type.section, color = Color.White, maxLines = 1)
+            Spacer(Modifier.height(6.dp))
+
+            // Spotify iOS-style title/artist row with crisp icons on the right
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    AmText(
+                        track.title,
+                        style = AmTheme.type.title.copy(fontSize = 23.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
                     AmText(
                         text = if (state.failed) tr("Lecture impossible, nouvel essai…", "Playback failed, retrying…") else track.artists,
-                        color = Color(0xB3FFFFFF),
+                        style = AmTheme.type.body.copy(fontSize = 15.sp),
+                        color = Color(0xC2FFFFFF),
                         maxLines = 1,
                     )
                 }
-                HeartButton(state.liked, player::toggleLike, tint = Color.White, likedTint = accent)
+                HeartButton(state.liked, player::toggleLike, tint = Color.White, likedTint = Color(0xFF1DB954))
                 val downloads = LocalDownloads.current
                 val downloadState = downloads.states[track.id]
                 val isDownloaded = downloadState == DownloadState.Done
@@ -339,7 +349,7 @@ private fun PlayerContent(
                             actions.download(listOf(track))
                         }
                     },
-                    tint = if (isDownloaded) accent else if (isDownloading) accent.copy(alpha = 0.7f) else Color.White,
+                    tint = if (isDownloaded) accent else if (isDownloading) accent.copy(alpha = 0.7f) else Color(0xCCFFFFFF),
                 )
                 IconButton(
                     icon = AmIcons.More,
@@ -347,41 +357,33 @@ private fun PlayerContent(
                     onClick = {
                         actions.menu(track, emptyList())
                     },
-                    tint = Color.White,
+                    tint = Color(0xCCFFFFFF),
                 )
             }
 
             ProgressSection(track.id, state.isPlaying, state.durationMs, player)
 
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                SkipButton(forward = false, label = tr("Titre précédent", "Previous song"), enabled = true, size = 72.dp, iconSize = 42.dp) {
+            // Spotify iOS transport row: Shuffle · Prev · White Circle Play/Pause · Next · Repeat
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                ToggleButton(AmIcons.Shuffle, tr("Lecture aléatoire", "Shuffle"), state.shuffle, player::toggleShuffle)
+                SkipButton(forward = false, label = tr("Titre précédent", "Previous song"), enabled = true, size = 56.dp, iconSize = 34.dp) {
                     SkipHint.mark(-1)
                     player.previous()
                 }
                 Box(
-                    Modifier.size(84.dp).pressable(scale = 0.86f, haptic = true, label = if (active) "Pause" else tr("Lecture", "Play"), onClick = player::toggle),
+                    Modifier
+                        .size(68.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                        .pressable(scale = 0.90f, haptic = true, label = if (active) "Pause" else tr("Lecture", "Play"), onClick = player::toggle),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PlayPauseIcon(playing = active, color = Color.White, size = 60.dp)
+                    PlayPauseIcon(playing = active, color = Color.Black, size = 34.dp)
                 }
-                SkipButton(forward = true, label = tr("Titre suivant", "Next song"), enabled = state.hasNext, size = 72.dp, iconSize = 42.dp) {
+                SkipButton(forward = true, label = tr("Titre suivant", "Next song"), enabled = state.hasNext, size = 56.dp, iconSize = 34.dp) {
                     SkipHint.mark(1)
                     player.next()
                 }
-            }
-
-            val (volume, setVolume) = rememberSystemVolume()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AmIcon(AmIcons.VolumeLow, tint = Soft, size = 20.dp)
-                ThinSlider(volume.value, onChange = setVolume, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                AmIcon(AmIcons.VolumeHigh, tint = Soft, size = 20.dp)
-            }
-
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                ToggleButton(AmIcons.Shuffle, tr("Lecture aléatoire", "Shuffle"), state.shuffle, player::toggleShuffle)
-                ToggleButton(AmIcons.Lyrics, tr("Paroles", "Lyrics"), false, onLyrics)
-                ToggleButton(AmIcons.AudioOutput, tr("Sortie audio", "Audio output"), false, { showAudioOutputs(context) })
-                ToggleButton(AmIcons.Queue, tr("File d'attente", "Queue"), false, onQueue)
                 ToggleButton(
                     icon = AmIcons.Repeat,
                     label = when (state.repeat) {
@@ -393,6 +395,19 @@ private fun PlayerContent(
                     onClick = player::cycleRepeat,
                     badge = state.repeat == RepeatMode.One,
                 )
+            }
+
+            // Bottom utility bar: Audio output · Lyrics · Queue
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                Arrangement.SpaceBetween,
+                Alignment.CenterVertically,
+            ) {
+                ToggleButton(AmIcons.AudioOutput, tr("Sortie audio", "Audio output"), false, { showAudioOutputs(context) })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ToggleButton(AmIcons.Lyrics, tr("Paroles", "Lyrics"), false, onLyrics)
+                    ToggleButton(AmIcons.Queue, tr("File d'attente", "Queue"), false, onQueue)
+                }
             }
         }
     }
@@ -512,8 +527,7 @@ private fun SharedArtwork(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val (deckStyle, setDeckStyle) = rememberDeckStyle()
-    val breathe by animateFloatAsState(if (playing) 1f else 0.84f, spring(dampingRatio = 0.62f, stiffness = 240f), label = "breathe")
+    val breathe by animateFloatAsState(if (playing) 1f else 0.90f, spring(dampingRatio = 0.68f, stiffness = 240f), label = "breathe")
     val currentX = remember { Animatable(0f) }
     val outgoingX = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(track) }
@@ -555,42 +569,25 @@ private fun SharedArtwork(
         outgoing = null
     }
 
-    val isFullPlayer = p > 0.90f && q < 0.04f
-
     @Composable
     fun Frame(item: YtTrack, offset: () -> Float, isCurrent: Boolean, modifier: Modifier = Modifier) {
-        val useDeck = isCurrent && isFullPlayer && deckStyle != DeckStyleCover
-        val showPill = isCurrent && isFullPlayer
         Box(
             modifier
                 .offset { IntOffset((rect.left + offset()).roundToInt(), rect.top.roundToInt()) }
                 .requiredSize(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
                 .graphicsLayer {
                     val away = (abs(offset()) / travel).coerceIn(0f, 1f)
-                    shadowElevation = if (useDeck) 0f else 28.dp.toPx() * p * (1f - q) * (1f - away)
+                    shadowElevation = 28.dp.toPx() * p * (1f - q) * (1f - away)
                     shape = RoundedCornerShape(corner)
-                    clip = !useDeck
+                    clip = true
                     alpha = if (ShareOverlay.visible) 0f else 1f - away * 0.55f
                     val shrink = 1f - 0.08f * away
                     scaleX = shrink
                     scaleY = shrink
                 },
         ) {
-            if (isCurrent && isFullPlayer) {
-                DeckArtwork(
-                    thumbnailUrl = item.thumbnail,
-                    title = item.title,
-                    artists = item.artists,
-                    playing = playing,
-                    modifier = Modifier.fillMaxSize(),
-                    style = deckStyle,
-                    showTogglePill = showPill,
-                    onStyleChange = setDeckStyle,
-                )
-            } else {
-                Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 160)
-                Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 1080, placeholder = false)
-            }
+            Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 160)
+            Cover(item.thumbnail, Modifier.fillMaxSize(), corner = 0.dp, requestSize = 1080, placeholder = false)
         }
     }
 

@@ -66,6 +66,9 @@ class AppUpdateManager @Inject constructor(
     private val _downloadProgress = MutableStateFlow<Float?>(null)
     val downloadProgress: StateFlow<Float?> = _downloadProgress.asStateFlow()
 
+    @Volatile
+    private var lastCheckMs: Long = 0L
+
     val currentVersionName: String
         get() = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -80,7 +83,23 @@ class AppUpdateManager @Inject constructor(
         scope.launch { checkUpdate(silent = true) }
     }
 
+    fun checkUpdateIfDue(cooldownMs: Long = 15 * 60 * 1000L) {
+        val now = System.currentTimeMillis()
+        if (now - lastCheckMs < cooldownMs) return
+        scope.launch { checkUpdate(silent = true) }
+    }
+
+    fun retryPendingNotification() {
+        val pending = _updateAvailable.value ?: return
+        val lastNotified = prefs.getInt("last_notified_version", 0)
+        if (lastNotified != pending.versionCode && AppNotifications.canPost(context)) {
+            showSystemNotification(pending)
+            prefs.edit().putInt("last_notified_version", pending.versionCode).apply()
+        }
+    }
+
     suspend fun checkUpdate(silent: Boolean = false) = withContext(Dispatchers.IO) {
+        lastCheckMs = System.currentTimeMillis()
         try {
             val request = Request.Builder()
                 .url(updateManifestUrl)

@@ -190,7 +190,7 @@ private fun drawCard(context: Context, track: YtTrack, lines: List<String>, cove
         typeface = base
         fontVariationSettings = "'wght' 620"
     }
-    canvas.drawText("AM Music", left + 50f, y + footerHeight - 4f, mark)
+    canvas.drawText("RMusic", left + 50f, y + footerHeight - 4f, mark)
     return bitmap
 }
 

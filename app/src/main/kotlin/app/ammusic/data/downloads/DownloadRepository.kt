@@ -92,7 +92,7 @@ class DownloadRepository @Inject constructor(
             var previousLikedIds: Set<String>? = null
             library.liked.collect { likedList ->
                 val currentIds = likedList.map { it.id }.toSet()
-                if (previousLikedIds != null && UserSettings.current.autoDownloadLiked) {
+                if (previousLikedIds != null) {
                     val newTracks = likedList.filter { it.id !in previousLikedIds!! && it.id !in completed }
                     if (newTracks.isNotEmpty()) {
                         download(newTracks)
