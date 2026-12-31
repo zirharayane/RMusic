@@ -158,7 +158,8 @@ fun Modifier.glass(shape: Shape, tintAlpha: Float = 0.6f, bordered: Boolean = tr
     val colors = AmTheme.colors
     val settings by UserSettings.state.collectAsState()
     val clarity = settings.glassClarity.coerceIn(0f, 1f)
-    val rimBrush = if (bordered) {
+    val rimBrush = remember(bordered, clarity, colors.glassRim, colors.hairline) {
+        if (!bordered) return@remember null
         val topAlpha = lerp(0.55f, 1.0f, clarity)
         val midAlpha = lerp(0.18f, 0.30f, clarity)
         val bottomAlpha = lerp(0.24f, 0.58f, clarity)
@@ -167,22 +168,22 @@ fun Modifier.glass(shape: Shape, tintAlpha: Float = 0.6f, bordered: Boolean = tr
             0.42f to colors.hairline.copy(alpha = colors.hairline.alpha * midAlpha + 0.04f),
             1f to colors.glassRim.copy(alpha = colors.glassRim.alpha * bottomAlpha),
         )
-    } else {
-        null
     }
     if (settings.lowPerfMode) {
         val fallbackAlpha = (lerp(0.94f, 0.78f, clarity) * (tintAlpha / 0.6f).coerceIn(0.6f, 1.15f)).coerceIn(0.62f, 0.96f)
         val filled = clip(shape).background(colors.glassTint.copy(alpha = fallbackAlpha), shape)
         return if (rimBrush != null) filled.border(0.75.dp, rimBrush, shape) else filled
     }
-    val radius = lerp(34f, 14f, clarity).dp
+    val radius = lerp(18f, 8f, clarity).dp
     val effectiveTint = (tintAlpha * lerp(1.18f, 0.38f, clarity)).coerceIn(0.14f, 0.90f)
     val fallbackAlpha = lerp(0.96f, 0.76f, clarity)
-    val style = HazeBlurStyle {
-        blurRadius(radius)
-        backgroundColor(colors.glass)
-        colorEffects(listOf(HazeColorEffect.tint(colors.glassTint.copy(alpha = effectiveTint))))
-        fallbackColorEffect(HazeColorEffect.tint(colors.glass.copy(alpha = fallbackAlpha)))
+    val style = remember(radius, colors.glass, colors.glassTint, effectiveTint, fallbackAlpha) {
+        HazeBlurStyle {
+            blurRadius(radius)
+            backgroundColor(colors.glass)
+            colorEffects(listOf(HazeColorEffect.tint(colors.glassTint.copy(alpha = effectiveTint))))
+            fallbackColorEffect(HazeColorEffect.tint(colors.glass.copy(alpha = fallbackAlpha)))
+        }
     }
     val blurred = clip(shape).hazeBlur(HazeInput.Sources(LocalHazeState.current), style)
     return if (rimBrush != null) blurred.border(0.75.dp, rimBrush, shape) else blurred

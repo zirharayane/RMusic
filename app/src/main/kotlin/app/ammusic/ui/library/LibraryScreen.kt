@@ -203,7 +203,17 @@ fun LibraryScreen(onProfile: () -> Unit, viewModel: LibraryViewModel = hiltViewM
             )
         }
         if (showLocalList && localTracks.isNotEmpty()) {
-            itemsIndexed(localTracks.take(12), key = { _, t -> "local:${t.id}" }, contentType = { _, _ -> "localTrack" }) { idx, track ->
+            item(key = "localHeader", contentType = "localHeader") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(tr("Lire tout", "Play all"), AmIcons.Play, filled = true, enabled = true, onClick = { actions.playAll(localTracks, 0, false) }, modifier = Modifier.weight(1f))
+                    PillButton(tr("Aléatoire", "Shuffle"), AmIcons.Shuffle, filled = false, enabled = true, onClick = { actions.playAll(localTracks, 0, true) }, modifier = Modifier.weight(1f))
+                }
+            }
+            itemsIndexed(localTracks, key = { _, t -> "local:${t.id}" }, contentType = { _, _ -> "localTrack" }) { idx, track ->
                 ItemRow(
                     item = track,
                     origin = "library:local",

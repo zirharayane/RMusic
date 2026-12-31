@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import app.ammusic.youtube.tr
 
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -275,10 +276,10 @@ fun AppRoot(
                 NavHost(
                     navController = nav,
                     startDestination = HomeRoute,
-                    enterTransition = { fadeIn(FadeSpec) + scaleIn(FadeSpec, initialScale = 0.985f) },
-                    exitTransition = { fadeOut(FadeSpec) },
-                    popEnterTransition = { fadeIn(FadeSpec) },
-                    popExitTransition = { fadeOut(FadeSpec) },
+                    enterTransition = { fadeIn(tween(120)) },
+                    exitTransition = { fadeOut(tween(90)) },
+                    popEnterTransition = { fadeIn(tween(120)) },
+                    popExitTransition = { fadeOut(tween(90)) },
                 ) {
                     composable<HomeRoute> { screen { HomeScreen(onProfile = openSettings) } }
                     composable<SearchRoute> { screen { SearchScreen(onProfile = openSettings) } }
