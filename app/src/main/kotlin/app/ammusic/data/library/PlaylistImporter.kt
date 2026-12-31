@@ -591,7 +591,29 @@ class PlaylistImporter @Inject constructor(
 
     private suspend fun importYouTube(url: String): ImportResult = withContext(Dispatchers.IO) {
         val listMatcher = Pattern.compile("[?&]list=([a-zA-Z0-9_-]+)").matcher(url)
-        val listId = if (listMatcher.find()) listMatcher.group(1) ?: return@withContext ImportResult.Error(tr("Lien de playlist YouTube invalide", "Invalid YouTube playlist link")) else return@withContext ImportResult.Error(tr("Lien de playlist YouTube invalide", "Invalid YouTube playlist link"))
+        val videoMatcher = Pattern.compile("(?:[?&]v=|youtu\\.be/|/shorts/)([a-zA-Z0-9_-]{11})").matcher(url)
+        val listId = if (listMatcher.find()) listMatcher.group(1) else null
+        val videoId = if (videoMatcher.find()) videoMatcher.group(1) else null
+
+        // Handle YouTube / YouTube Music auto-generated Mixes (list=RD... / RDAMVM...)
+        if (listId != null && (listId.startsWith("RD") || listId.startsWith("RDAMVM"))) {
+            val seed = videoId
+                ?: listId.removePrefix("RDAMVM").removePrefix("RDMM").removePrefix("RD").takeIf { it.length >= 11 }?.take(11)
+                ?: return@withContext ImportResult.Error(tr("Lien Mix YouTube invalide", "Invalid YouTube Mix link"))
+            val mixTracks = YouTubeMusic.radio(seed).getOrNull().orEmpty()
+            if (mixTracks.isEmpty()) {
+                return@withContext ImportResult.Error(tr("Mix YouTube introuvable", "YouTube Mix not found"))
+            }
+            val title = mixTracks.firstOrNull()?.let { "Mix - ${it.title}" } ?: "YouTube Mix"
+            val newPlaylistId = library.createPlaylist(title)
+                ?: return@withContext ImportResult.Error(tr("Impossible de créer la playlist", "Could not create playlist"))
+            library.addAllToPlaylist(newPlaylistId, title, mixTracks)
+            return@withContext ImportResult.Success(newPlaylistId, mixTracks.size, title)
+        }
+
+        if (listId == null) {
+            return@withContext ImportResult.Error(tr("Lien de playlist YouTube invalide", "Invalid YouTube playlist link"))
+        }
         val page = YouTubeMusic.playlist(listId).getOrNull() ?: return@withContext ImportResult.Error(tr("Playlist YouTube introuvable", "YouTube playlist not found"))
         val newPlaylistId = library.createPlaylist(page.playlist.title) ?: return@withContext ImportResult.Error(tr("Impossible de créer la playlist", "Could not create playlist"))
         if (page.tracks.isNotEmpty()) {
