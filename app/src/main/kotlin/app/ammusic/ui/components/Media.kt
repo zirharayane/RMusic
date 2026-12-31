@@ -124,11 +124,7 @@ fun Cover(
 ) {
     val shape: Shape = if (circle) CircleShape else RoundedCornerShape(corner)
     val fill = if (placeholder) Modifier.background(AmTheme.colors.surface) else Modifier
-    val shadow = if (elevated) {
-        Modifier.shadow(14.dp, shape, ambientColor = Color(0x40000000), spotColor = Color(0x59000000))
-    } else {
-        Modifier
-    }
+    val shadow = Modifier
     val frame = modifier.sharedCover(sharedKey).then(shadow).clip(shape).then(fill)
     val parts = remember(url) { url?.split(CoverSeparator)?.filter { it.isNotBlank() }.orEmpty() }
     when {

@@ -51,7 +51,7 @@ fun LargeTitleScreen(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().hazeSource(LocalHazeState.current).background(colors.background),
+            modifier = Modifier.fillMaxSize().background(colors.background),
             contentPadding = PaddingValues(top = statusBar + TopBarHeight, bottom = LocalBottomInset.current),
         ) {
             item(key = "largeTitle", contentType = "largeTitle") {

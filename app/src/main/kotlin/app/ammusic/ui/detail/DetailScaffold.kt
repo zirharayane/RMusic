@@ -74,7 +74,7 @@ fun DetailScaffold(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().hazeSource(LocalHazeState.current).background(colors.background),
+            modifier = Modifier.fillMaxSize().background(colors.background),
             contentPadding = PaddingValues(
                 top = if (underStatusBar) 0.dp else statusBar + DetailBarHeight,
                 bottom = LocalBottomInset.current,

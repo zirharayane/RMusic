@@ -96,7 +96,6 @@ fun HomeScreen(onProfile: () -> Unit, viewModel: HomeViewModel = hiltViewModel()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(LocalHazeState.current)
                 .background(colors.background),
             contentPadding = PaddingValues(top = statusBar + 10.dp, bottom = LocalBottomInset.current),
         ) {

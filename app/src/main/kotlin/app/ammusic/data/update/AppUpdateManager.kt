@@ -85,6 +85,7 @@ class AppUpdateManager @Inject constructor(
             val request = Request.Builder()
                 .url(updateManifestUrl)
                 .header("User-Agent", "RMusic-Android/$currentVersionName")
+                .header("Cache-Control", "no-cache")
                 .build()
 
             client.newCall(request).execute().use { response ->
@@ -99,7 +100,7 @@ class AppUpdateManager @Inject constructor(
                     _updateAvailable.value = info
                     val lastNotified = prefs.getInt("last_notified_version", 0)
                     val shouldNotify = lastNotified != info.versionCode || !silent
-                    if (shouldNotify) {
+                    if (shouldNotify && AppNotifications.canPost(context)) {
                         showSystemNotification(info)
                         prefs.edit().putInt("last_notified_version", info.versionCode).apply()
                     }
