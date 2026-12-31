@@ -283,6 +283,45 @@ class AppUpdateManager @Inject constructor(
     }
 
     fun installApk(file: File) {
+        // On Android 12+, prefer PackageInstaller.Session with USER_ACTION_NOT_REQUIRED
+        // so once the user allows RMusic once, updates skip extra permission prompts.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            val sessionInstalled = runCatching {
+                val installer = context.packageManager.packageInstaller
+                val params = android.content.pm.PackageInstaller.SessionParams(
+                    android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL,
+                ).apply {
+                    setAppPackageName(context.packageName)
+                    setRequireUserAction(
+                        android.content.pm.PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
+                    )
+                }
+                val sessionId = installer.createSession(params)
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("RMusic-update", 0, file.length()).use { out ->
+                        file.inputStream().use { input -> input.copyTo(out) }
+                        session.fsync(out)
+                    }
+                    val callbackIntent = Intent(context, MainActivity::class.java).apply {
+                        action = "app.ammusic.UPDATE_STATUS"
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    }
+                    val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            PendingIntent.FLAG_MUTABLE
+                        } else {
+                            0
+                        }
+                    val statusIntent = PendingIntent.getActivity(context, sessionId, callbackIntent, pendingFlags)
+                    session.commit(statusIntent.intentSender)
+                }
+                true
+            }.onFailure {
+                Log.w("AppUpdateManager", "PackageInstaller session fallback: ${it.message}")
+            }.getOrDefault(false)
+            if (sessionInstalled) return
+        }
+
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
