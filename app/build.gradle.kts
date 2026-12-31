@@ -16,8 +16,8 @@ android {
         applicationId = "app.ammusic"
         minSdk = 28
         targetSdk = 36
-        versionCode = 14
-        versionName = "3.1"
+        versionCode = 15
+        versionName = "3.2"
     }
 
     val keystoreFile = rootProject.file("keystore.properties")

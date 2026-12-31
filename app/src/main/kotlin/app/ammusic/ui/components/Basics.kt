@@ -169,24 +169,9 @@ fun Modifier.glass(shape: Shape, tintAlpha: Float = 0.6f, bordered: Boolean = tr
             1f to colors.glassRim.copy(alpha = colors.glassRim.alpha * bottomAlpha),
         )
     }
-    if (settings.lowPerfMode) {
-        val fallbackAlpha = (lerp(0.94f, 0.78f, clarity) * (tintAlpha / 0.6f).coerceIn(0.6f, 1.15f)).coerceIn(0.62f, 0.96f)
-        val filled = clip(shape).background(colors.glassTint.copy(alpha = fallbackAlpha), shape)
-        return if (rimBrush != null) filled.border(0.75.dp, rimBrush, shape) else filled
-    }
-    val radius = lerp(18f, 8f, clarity).dp
-    val effectiveTint = (tintAlpha * lerp(1.18f, 0.38f, clarity)).coerceIn(0.14f, 0.90f)
-    val fallbackAlpha = lerp(0.96f, 0.76f, clarity)
-    val style = remember(radius, colors.glass, colors.glassTint, effectiveTint, fallbackAlpha) {
-        HazeBlurStyle {
-            blurRadius(radius)
-            backgroundColor(colors.glass)
-            colorEffects(listOf(HazeColorEffect.tint(colors.glassTint.copy(alpha = effectiveTint))))
-            fallbackColorEffect(HazeColorEffect.tint(colors.glass.copy(alpha = fallbackAlpha)))
-        }
-    }
-    val blurred = clip(shape).hazeBlur(HazeInput.Sources(LocalHazeState.current), style)
-    return if (rimBrush != null) blurred.border(0.75.dp, rimBrush, shape) else blurred
+    val fallbackAlpha = (lerp(0.92f, 0.78f, clarity) * (tintAlpha / 0.6f).coerceIn(0.6f, 1.15f)).coerceIn(0.66f, 0.94f)
+    val filled = clip(shape).background(colors.glassTint.copy(alpha = fallbackAlpha), shape)
+    return if (rimBrush != null) filled.border(0.75.dp, rimBrush, shape) else filled
 }
 
 fun Modifier.slidingPill(position: () -> Float, count: Int, color: Color, corner: Dp, inset: Dp = 4.dp): Modifier =

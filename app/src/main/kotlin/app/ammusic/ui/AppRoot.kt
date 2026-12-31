@@ -276,10 +276,10 @@ fun AppRoot(
                 NavHost(
                     navController = nav,
                     startDestination = HomeRoute,
-                    enterTransition = { fadeIn(tween(120)) },
-                    exitTransition = { fadeOut(tween(90)) },
-                    popEnterTransition = { fadeIn(tween(120)) },
-                    popExitTransition = { fadeOut(tween(90)) },
+                    enterTransition = { fadeIn(tween(80)) },
+                    exitTransition = { fadeOut(tween(60)) },
+                    popEnterTransition = { fadeIn(tween(80)) },
+                    popExitTransition = { fadeOut(tween(60)) },
                 ) {
                     composable<HomeRoute> { screen { HomeScreen(onProfile = openSettings) } }
                     composable<SearchRoute> { screen { SearchScreen(onProfile = openSettings) } }
