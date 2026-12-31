@@ -337,7 +337,7 @@ fun AppRoot(
                 progress = updateProgress,
                 onInstall = libraryViewModel::startUpdate,
                 onDismiss = libraryViewModel::dismissUpdate,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
     }
